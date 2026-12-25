@@ -5,10 +5,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-if (args.Contains("--launcher-stdio"))
+if (args.Contains("--pure-remote-stdio"))
 {
     using var request = JsonDocument.Parse((await Console.In.ReadLineAsync())!);
-    bool ok = request.RootElement.GetProperty("account").GetString() == "fixture-user" && request.RootElement.GetProperty("password").GetString() == "fixture-password" && args.Length == 1 && Environment.GetEnvironmentVariable("CN100_MYSQL_CONNECTION") == null;
+    bool ok = request.RootElement.GetProperty("account").GetString() == "fixture-user" && request.RootElement.GetProperty("password").GetString() == "fixture-password" && args.Length == 3 && args[1] == "--root" && File.Exists(Path.Combine(args[2], "客户端", "DNF.exe")) && Environment.GetEnvironmentVariable("CN100_MYSQL_CONNECTION") == null;
     Console.WriteLine("CN100_RESULT " + JsonSerializer.Serialize(new { ok, message = ok ? "fixture stdio accepted" : "fixture stdio rejected" }));
     return;
 }
@@ -81,7 +81,7 @@ await Test("手动更新PVF后仍启动：提交真实摘要并保持原证书",
  result = await f.Game.LaunchAsync("fixture-user", "fixture-password", CancellationToken.None);
  Assert(result == "fixture stdio accepted");
  endpoint = DOFLauncher.ConnectionSettingsStore.ParseConnection(File.ReadAllBytes(endpointPath));
- Assert(endpoint.PvfSha256 == Signatures.Hash(second) && endpoint.CertificateSha256 == new string('a',64));
+ Assert(endpoint.PvfSha256 == Signatures.Hash(second) && endpoint.CertificateSha256 == new string('a',64)); Assert(File.ReadAllBytes(pvf).SequenceEqual(second)); Assert(!Directory.Exists(Path.Combine(f.Root, "客户端", "extend")));
 });
 await Test("缺失PVF仍明确报告客户端不完整", async () => {
  using var f = new HostFixture(usePreset:true);
@@ -96,25 +96,25 @@ await Test("便携包：选择 DNF.exe 后自动补齐独立目录的启动组�
  Assert(selected.Equals(game.Root, StringComparison.OrdinalIgnoreCase));
  var settings = new LauncherSettings { InstallDirectory = selected, ServerHost = "game.example", ServerPreset = new() { Port=18443, CertificateSha256=new string('a', 64), PvfSha256=new string('b', 64) } };
  DOFLauncher.ConnectionSettingsStore.SavePlayerSettings(package.Full("launcher.settings.json"), settings, () => false);
- Assert(game.Read("服务端/100CN典藏启动器/100CN启动器.exe") == "bundle" && game.Read("服务端/单机通信/DnfBridge.exe") == "bundle" && game.Read("服务端/运行库/LICENSE.txt") == "bundle");
+ Assert(!Directory.Exists(game.Full("服务端/100CN典藏启动器")) && game.Read("服务端/单机通信/DnfBridge.exe") == "bundle" && game.Read("服务端/运行库/LICENSE.txt") == "bundle");
  Assert(game.Read("客户端/DNF.exe") == "fixture game");
- game.Write("服务端/100CN典藏启动器/100CN启动器.exe", "existing");
+ game.Write("服务端/100CN典藏启动器/100CN启动器.exe", "existing"); game.Write("服务端/单机通信/DnfBridge.exe", "existing-bridge");
  DOFLauncher.PortableAccess.EnsureInstalled(package.Root, game.Root);
- Assert(game.Read("服务端/100CN典藏启动器/100CN启动器.exe") == "existing");
+ Assert(game.Read("服务端/100CN典藏启动器/100CN启动器.exe") == "existing" && game.Read("服务端/单机通信/DnfBridge.exe") == "existing-bridge");
  return Task.CompletedTask;
 });
 await Test("便携包：已有接入组件不完整时不覆盖", async () => {
  using var package = new Fixture(); using var game = new Fixture(); WritePortableFixture(package);
- game.Write("服务端/100CN典藏启动器/100CN启动器.exe", "preserve");
+ game.Write("服务端/单机通信/DnfBridge.exe", "preserve");
  await Reject(() => Task.Run(() => DOFLauncher.PortableAccess.EnsureInstalled(package.Root, game.Root)));
- Assert(game.Read("服务端/100CN典藏启动器/100CN启动器.exe") == "preserve" && !File.Exists(game.Full("服务端/单机通信/DnfBridge.exe")));
+ Assert(game.Read("服务端/单机通信/DnfBridge.exe") == "preserve" && !File.Exists(game.Full("服务端/运行库/LICENSE.txt")));
 });
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed = failed.Count, failures = failed })); Environment.ExitCode = failed.Count == 0 ? 0 : 1;
 
 static void WritePortableFixture(Fixture package)
 {
- foreach (string file in new[] { "100CN启动器.exe", "100CN启动器.dll", "100CN启动器.deps.json", "100CN启动器.runtimeconfig.json", "coreclr.dll" }) package.Write("服务端/100CN典藏启动器/"+file, "bundle");
- foreach (string file in new[] { "DnfBridge.exe", "DnfBridge.dll", "DnfBridge.deps.json", "DnfBridge.runtimeconfig.json", "coreclr.dll" }) package.Write("服务端/单机通信/"+file, "bundle");
+ // The pure package deliberately contains no legacy host or MOD runtime.
+ foreach (string file in new[] { "DnfBridge.exe", "DnfBridge.dll", "DnfBridge.deps.json", "DnfBridge.runtimeconfig.json", "coreclr.dll", "Config/launcher.json" }) package.Write("服务端/单机通信/"+file, "bundle");
  package.Write("服务端/运行库/LICENSE.txt", "bundle"); package.Write("服务端/运行库/ThirdPartyNotices.txt", "bundle");
 }
 
@@ -126,13 +126,13 @@ sealed class HostFixture : IDisposable
  public string Root => root;
  public HostFixture(bool usePreset = false)
  {
-  var settings = new LauncherSettings(); string dir = Path.Combine(root, "服务端", "100CN典藏启动器"); Directory.CreateDirectory(dir); Directory.CreateDirectory(Path.Combine(root, "客户端"));
-  foreach (string name in new[] { "DOFLauncher.Tests.exe", "DOFLauncher.Tests.dll", "DOFLauncher.Tests.deps.json", "DOFLauncher.Tests.runtimeconfig.json", "DOFLauncher.Core.dll" }) File.Copy(Path.Combine(AppContext.BaseDirectory,name), Path.Combine(dir, name == "DOFLauncher.Tests.exe" ? "100CN启动器.exe" : name));
+  var settings = new LauncherSettings(); string dir = Path.Combine(root, "test-host"); Directory.CreateDirectory(dir); Directory.CreateDirectory(Path.Combine(root, "客户端"));
+  foreach (string name in new[] { "DOFLauncher.Tests.exe", "DOFLauncher.Tests.dll", "DOFLauncher.Tests.deps.json", "DOFLauncher.Tests.runtimeconfig.json", "DOFLauncher.Core.dll" }) File.Copy(Path.Combine(AppContext.BaseDirectory,name), Path.Combine(dir, name == "DOFLauncher.Tests.exe" ? "PureHostFixture.exe" : name));
   File.WriteAllText(Path.Combine(root, "客户端", "DNF.exe"), "synthetic-not-executed"); byte[] pvf = Encoding.UTF8.GetBytes("synthetic-pvf"); File.WriteAllBytes(Path.Combine(root, "客户端", "Script.pvf"), pvf);
   if (usePreset) settings = settings with { ServerHost = "127.0.0.1", ServerPreset = new() { Port = 18443, CertificateSha256 = new string('a',64), PvfSha256 = Signatures.Hash(pvf) } };
   else JsonFiles.Write(Path.Combine(root, "客户端", "remote100.json"), new CN100.Transport.RemoteEndpoint { Host = "127.0.0.1", Port = 18443, CertificateSha256 = new string('a',64), PvfSha256 = Signatures.Hash(pvf) });
   string runtimeRoot = Path.GetFullPath(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..")); Environment.SetEnvironmentVariable("DOTNET_ROOT", runtimeRoot); Environment.SetEnvironmentVariable("CN100_MYSQL_CONNECTION", "synthetic-not-forwarded");
-  Game = new(settings, root);
+  Game = new(settings, root, Path.Combine(dir,"PureHostFixture.exe"));
  }
  public void Dispose() {
   Environment.SetEnvironmentVariable("DOTNET_ROOT", oldRoot); Environment.SetEnvironmentVariable("CN100_MYSQL_CONNECTION", oldMysql);

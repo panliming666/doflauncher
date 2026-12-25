@@ -5,8 +5,9 @@ using System.Text;
 using System.Text.Json;
 
 namespace DOFLauncher;
-public sealed class GameAdapter(LauncherSettings settings, string root)
+public sealed class GameAdapter(LauncherSettings settings, string root, string? testHostExecutable = null)
 {
+    public static bool HasBridge(string root) => File.Exists(PathPolicy.Resolve(root, "服务端/单机通信/DnfBridge.exe", true));
     public static bool IsGameRunning(string? installRoot = null)
     {
         foreach (string name in new[] { "DNF", "ARAD", "100CN启动器", "DnfBridge" })
@@ -52,15 +53,16 @@ public sealed class GameAdapter(LauncherSettings settings, string root)
     public async Task<string> LaunchAsync(string account, string password, CancellationToken ct)
     {
         ValidateCredentials(account, password);
-        string host = PathPolicy.Resolve(root, settings.HostPath); string game = PathPolicy.Resolve(root, settings.GamePath);
-        if (!File.Exists(host) || !File.Exists(game)) throw new FileNotFoundException("未找到完整客户端，请在设置中选择100CN客户端根目录。");
+        string host = testHostExecutable ?? Environment.ProcessPath ?? throw new IOException("无法定位当前登录器。");
+        string game = PathPolicy.Resolve(root, settings.GamePath);
+        if (!File.Exists(host) || !File.Exists(game) || (testHostExecutable == null && !HasBridge(root))) throw new FileNotFoundException("未找到完整客户端，请在设置中选择100CN客户端根目录。");
         using var lease = ConnectionSettingsStore.AcquireConnectionLock(root);
         if (File.Exists(PathPolicy.Resolve(root, ".doflauncher/transaction.json", true))) throw new InvalidOperationException("请先修复上次未完成的更新。");
         var endpoint = await CurrentClientEndpointAsync(ct);
         if (IsGameRunning(root)) throw new InvalidOperationException("游戏或启动组件已在运行，请返回游戏窗口。");
         ConnectionSettingsStore.WriteEndpoint(root, settings, endpoint);
         var start = new ProcessStartInfo(host) { WorkingDirectory = Path.GetDirectoryName(host)!, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false) };
-        start.ArgumentList.Add("--launcher-stdio"); start.Environment.Remove("CN100_MYSQL_CONNECTION");
+        start.ArgumentList.Add("--pure-remote-stdio"); start.ArgumentList.Add("--root"); start.ArgumentList.Add(Path.GetFullPath(root)); start.Environment.Remove("CN100_MYSQL_CONNECTION");
         using var process = Process.Start(start) ?? throw new IOException("无法启动100CN组件。");
         _ = process.StandardError.ReadToEndAsync(ct);
         await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { account, password })); process.StandardInput.Close();

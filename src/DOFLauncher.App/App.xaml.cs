@@ -8,6 +8,23 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is ["--pure-remote-stdio", "--root", _] || e.Args is ["--remote-forwarder-broker", _] || e.Args is ["--check-remote-client", _])
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var args = e.Args;
+            Dispatcher.InvokeAsync(async () => {
+                int result = 1;
+                try {
+                    result = await Task.Run(() => args[0] switch {
+                        "--pure-remote-stdio" => RemoteHost.PureRemoteHost.RunAsync(args[2]),
+                        "--check-remote-client" => RemoteHost.PureRemoteHost.CheckClientAsync(args[1]),
+                        _ => RemoteHost.PureRemoteHost.RunBrokerAsync(args[1])
+                    });
+                } catch { /* child-mode failure; no UI or credentials in logs */ }
+                Shutdown(result);
+            });
+            return;
+        }
         bool renderSettings = e.Args.Length > 0 && e.Args[0] == "--render-settings";
         Window window = renderSettings ? new SettingsWindow(new DOFLauncher.Core.LauncherSettings(), @"C:\Games\DNF100", Path.Combine(AppContext.BaseDirectory, "launcher.settings.json")) : new MainWindow(e.Args.Contains("--preview")); MainWindow = window;
         if (e.Args.Length >= 2 && (e.Args[0] == "--render" || renderSettings))

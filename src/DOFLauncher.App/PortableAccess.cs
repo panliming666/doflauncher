@@ -2,15 +2,14 @@ using DOFLauncher.Core;
 
 namespace DOFLauncher;
 
-// The existing 100CN host resolves its workspace relative to its own executable.
+// The pure login path needs only the existing client bridge and its runtime.
 // Materialize complete, missing component directories beside the chosen client;
 // never replace an existing installation or create filesystem links.
 public static class PortableAccess
 {
     static readonly (string Directory, string[] Required)[] Components =
     [
-        ("100CN典藏启动器", ["100CN启动器.exe", "100CN启动器.dll", "100CN启动器.deps.json", "100CN启动器.runtimeconfig.json", "coreclr.dll"]),
-        ("单机通信", ["DnfBridge.exe", "DnfBridge.dll", "DnfBridge.deps.json", "DnfBridge.runtimeconfig.json", "coreclr.dll"]),
+        ("单机通信", ["DnfBridge.exe", "DnfBridge.dll", "DnfBridge.deps.json", "DnfBridge.runtimeconfig.json", "coreclr.dll", "Config/launcher.json"]),
         ("运行库", ["LICENSE.txt", "ThirdPartyNotices.txt"])
     ];
 

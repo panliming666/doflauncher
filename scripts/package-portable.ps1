@@ -29,14 +29,14 @@ $archive = [IO.Compression.ZipFile]::OpenRead($AccessZip)
 try {
     $stagePrefix = $stage.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     foreach ($entry in $archive.Entries) {
-        if (!$entry.Name -or $entry.FullName -notmatch '^服务端/(100CN典藏启动器|单机通信|运行库)/') { continue }
+        if (!$entry.Name -or $entry.FullName -notmatch '^服务端/(单机通信|运行库)/') { continue }
         $target = [IO.Path]::GetFullPath((Join-Path $stage $entry.FullName))
         if (!$target.StartsWith($stagePrefix, [StringComparison]::OrdinalIgnoreCase)) { throw '接入包路径越界。' }
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
         [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $false)
     }
 } finally { $archive.Dispose() }
-@('# DOFLauncher 100CN 便携版', '', '1. 解压到任意有写权限的目录，并直接双击 DOFLauncher.exe。', '2. 第一次点击设置，浏览并选择配套100CN客户端的“客户端\DNF.exe”。保存设置时自动准备缺失的启动宿主、DnfBridge及运行库。', '3. 服务器资料已预置。输入自己的账号密码后开始游戏。', '', '已有接入组件不会被覆盖。如有不完整的接入目录，先备份或修复，再重试设置。', '', '游戏本体、PVF/NPK等资源不包含在本包，请使用已有的合法配套客户端。原启动宿主要求发行版根目录含“客户端”文件夹；客户端无需与本登录器同目录。', '', '接入组件由维护者提供的上游 Windows 接入 ZIP 提取，保留其附带许可和第三方通知。此包不含私钥、玩家数据或密码。') | Set-Content -LiteralPath (Join-Path $stage '使用说明.md') -Encoding utf8
+@('# DOFLauncher 100CN 便携版', '', '1. 解压到任意有写权限的目录，并直接双击 DOFLauncher.exe。', '2. 第一次点击设置，浏览并选择配套100CN客户端的“客户端\DNF.exe”。保存设置时自动准备缺失的 DnfBridge 及运行库；不包含旧启动宿主、MOD 或自动修复。', '3. 服务器资料已预置。输入自己的账号密码后开始游戏。', '', '已有接入组件不会被覆盖。如有不完整的接入目录，先备份或修复，再重试设置。', '', '游戏本体、PVF/NPK等资源不包含在本包，请使用已有的合法配套客户端。配套接入要求发行版根目录含“客户端”文件夹；客户端无需与本登录器同目录。', '', '接入组件由维护者提供的上游 Windows 接入 ZIP 提取，保留其附带许可和第三方通知。此包不含私钥、玩家数据或密码。') | Set-Content -LiteralPath (Join-Path $stage '使用说明.md') -Encoding utf8
 [IO.Compression.ZipFile]::CreateFromDirectory($stage, $OutputZip, [IO.Compression.CompressionLevel]::Optimal, $false, [Text.Encoding]::UTF8)
 Write-Output ('STAGE=' + $stage)
 Get-FileHash -Algorithm SHA256 -LiteralPath $OutputZip

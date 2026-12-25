@@ -36,3 +36,10 @@
 ## 后续验收
 
 用现有100CN完整发行版，配置一份本地测试更新源后，验证原版登录→新登录器登录→正式域名下载补丁→重启→选角进图；再覆盖真实100%/150%/200%DPI、慢网断网、磁盘空间不足和被占用文件。需要实际配套发行版及合成测试账号，不使用玩家密码进行自动测试。
+
+## 纯远程启动（v0.1.5）
+
+- 复用维护者仓库 panliming666/dof100 dev 提交 b02077fff639e4f8eea0e759aa8a11972b4db734 下的 RemoteMultiplexBroker.cs、LocalGame.cs 中的桥接协议与进程身份验证，保留证书钉住、会话票据、回环端口白名单和子进程身份检查。
+- DOFLauncher 自身的 --pure-remote-stdio 子进程负责账户登录、保持会话、启动 DnfBridge、等待 DNF 进程退出后注销；--remote-forwarder-broker 模式运行转发。密码只通过标准输入传入。
+- 不引用 GameRuntime、ModManager、ModImport 或旧启动器，不运行 MOD 合并、不改写 PVF，不附旧 100CN 启动器。DnfBridge 仍为用户提供的配套二进制。
+- --check-remote-client <root> 是只读路径及配置预检，不代表游戏真实登录成功。服务端 PVF 一致性限制仍由服务端决定。

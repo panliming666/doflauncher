@@ -36,7 +36,7 @@ public partial class MainWindow : Window
     }
     void LocalOnly()
     {
-        bool filesFound = File.Exists(PathPolicy.Resolve(root, settings.GamePath)) && File.Exists(PathPolicy.Resolve(root, settings.HostPath));
+        bool filesFound = File.Exists(PathPolicy.Resolve(root, settings.GamePath)) && GameAdapter.HasBridge(root);
         ready = filesFound && ConnectionReady();
         UpdateTitle.Text = ready ? "本地客户端已找到" : filesFound ? "请设置服务器" : "请选择游戏目录";
         UpdateDetail.Text = ready ? "尚未配置在线更新源，本次沿用现有客户端。" : filesFound ? "设置 → 填写服务器IP；连接资料由维护者预置。" : "设置 → 选择配套客户端的 DNF.exe，便携包自动准备缺失的启动组件。";
