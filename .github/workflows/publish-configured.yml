@@ -1,0 +1,67 @@
+name: Publish configured CSharp100 launcher
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'profiles/cn100-20261225/**'
+      - 'scripts/package_configured.py'
+      - '.github/workflows/publish-configured.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'publish-configured:')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download pinned original player release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release download v0.1.2 --pattern DOFLauncher-v0.1.2-win-x64.zip --dir source-release
+      - name: Package and verify public server preset
+        run: python scripts/package_configured.py --source source-release/DOFLauncher-v0.1.2-win-x64.zip --profile profiles/cn100-20261225/profile.public.json --out configured-release
+      - name: Upload independent configured assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload v0.1.2 configured-release/DOFLauncher-v0.1.2-CSharp100-configured-win-x64.zip configured-release/SHA256SUMS-CSharp100.txt configured-release/configured-package-verification.json
+      - name: Describe configured download in release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view v0.1.2 --json body > release-body.json
+          python - <<'PY'
+          import json, pathlib
+          body = json.loads(pathlib.Path('release-body.json').read_text())['body']
+          marker = '<!-- configured-cn100-20261225 -->'
+          section = '''
+
+          <!-- configured-cn100-20261225 -->
+          ## C#100 已配置版（2026-12-25）
+
+          [下载已预置服务器资料的 Windows x64 登录器](https://github.com/panliming666/doflauncher/releases/download/v0.1.2/DOFLauncher-v0.1.2-CSharp100-configured-win-x64.zip)
+
+          本服玩家使用这个附件；原通用包和发布工具继续保留。玩家只需选择配套100CN目录、填写服务器IP `118.24.53.214`，端口和证书/PVF身份已预置，不需要导入连接文件。
+
+          保留全部解压文件，特别是 `launcher.settings.json`。不含游戏本体、启动宿主、DnfBridge、服务器私钥、密码或玩家数据；仍需上游配套100CN完整客户端与接入组件。自动更新下载站暂未启用。
+
+          配置包内五个文件的SHA256逐项匹配本地已交付包；EXE来自原V0.1.2官方附件。服务器注册登录、原生频道/角色列表、公网与重启持久化检查通过；图形游戏进城、进图和多人玩法尚未验收。
+
+          校验值见 `SHA256SUMS-CSharp100.txt`，逐文件校验见 `configured-package-verification.json`。
+          '''
+          if marker not in body:
+              body += section
+          pathlib.Path('release-notes-configured.md').write_text(body, encoding='utf-8')
+          PY
+          gh release edit v0.1.2 --notes-file release-notes-configured.md

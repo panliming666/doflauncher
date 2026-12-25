@@ -1,0 +1,19 @@
+{
+  "title": "\u963F\u62C9\u5FB7 \u00B7 DOF",
+  "channel": "100cn-stable",
+  "installDirectory": ".",
+  "serverHost": "",
+  "serverPreset": {
+    "port": 18443,
+    "certificateSha256": "625AF5E0513C71C1114AFF6130F562C5B23E732503FE60AFFCCE9FCF29145624",
+    "pvfSha256": "5AE0AD18DA6602CC5C051680FC3241FA10F9E8DE638EA6C6FCD9D6F6C51C9192"
+  },
+  "manifestUrl": "",
+  "updatePublicKeyPem": "",
+  "communityUrl": "",
+  "hostPath": "\u670D\u52A1\u7AEF/100CN\u5178\u85CF\u542F\u52A8\u5668/100CN\u542F\u52A8\u5668.exe",
+  "gamePath": "\u5BA2\u6237\u7AEF/DNF.exe",
+  "pvfPath": "\u5BA2\u6237\u7AEF/Script.pvf",
+  "endpointPath": "\u5BA2\u6237\u7AEF/remote100.json",
+  "developmentLoopbackHttp": false
+}

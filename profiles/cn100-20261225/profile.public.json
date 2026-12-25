@@ -1,0 +1,13 @@
+{
+  "releaseTag": "v0.1.2",
+  "sourceSha256": "96dd4382c0ba2f95e80041c42f4827bf9b29fd81d64c70305d7402af47e3c27d",
+  "outputName": "DOFLauncher-v0.1.2-CSharp100-configured-win-x64.zip",
+  "memberSha256": {
+    "DOFLauncher.exe": "bd215caac7e2c498b36e2bbe9e814ad20ac98d6372d06c1afcd3d9691e6e2837",
+    "launcher.settings.example.json": "9509af2d96108500d205c1be704fa2034591fc960fa0fd53876163a21ce8edc6",
+    "launcher.settings.json": "faa147471a24c19d71a5e3dc7e39c1e26e4958c25401514acb65756d04e80ad9",
+    "使用说明.md": "b3aa62f0e2c66d4a7346082d9d638bdb6bbe9cb30cb64ad69a52a0ca13a10359",
+    "本服使用说明.md": "a70db86758511ce1e62d753f77e27299e3c82d691094c05758a7f314abaf031a"
+  },
+  "publicInformationOnly": true
+}
