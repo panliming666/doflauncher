@@ -17,3 +17,41 @@ jobs:
         with:
           name: DOFLauncher-windows-test
           path: artifacts/*.zip
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:')
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: DOFLauncher-windows-test
+          path: artifacts
+      - name: Publish Windows prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [xml]$props = Get-Content Directory.Build.props
+          $version = [string]$props.Project.PropertyGroup.Version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
+          $tag = "v$version"
+          $player = Get-ChildItem artifacts -Filter 'DOFLauncher-玩家测试包-*.zip' | Select-Object -First 1
+          $publisher = Get-ChildItem artifacts -Filter 'DOFLauncher-维护者工具-*.zip' | Select-Object -First 1
+          if (!$player -or !$publisher) { throw 'Missing Windows packages' }
+          New-Item -ItemType Directory -Path release-assets | Out-Null
+          $playerName = "DOFLauncher-$tag-win-x64.zip"
+          $publisherName = "DOFLauncher-Publisher-$tag-win-x64.zip"
+          Copy-Item -LiteralPath $player.FullName -Destination "release-assets/$playerName"
+          Copy-Item -LiteralPath $publisher.FullName -Destination "release-assets/$publisherName"
+          $hashes = Get-FileHash -Algorithm SHA256 -LiteralPath "release-assets/$playerName","release-assets/$publisherName"
+          $hashes | ForEach-Object { '{0}  {1}' -f $_.Hash.ToLowerInvariant(),(Split-Path -Leaf $_.Path) } | Set-Content release-assets/SHA256SUMS.txt -Encoding utf8
+          gh release create $tag "release-assets/$playerName" "release-assets/$publisherName" release-assets/SHA256SUMS.txt --target $env:RELEASE_COMMIT --title "DOFLauncher $tag · Windows x64 测试版" --notes-file docs/release-notes.md --prerelease
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

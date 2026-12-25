@@ -96,9 +96,9 @@ public partial class MainWindow : Window
     async void Settings_Click(object sender, RoutedEventArgs e)
     {
         if (busy) return;
-        var picker = new OpenFolderDialog { Title = "选择100CN客户端根目录（内含客户端、服务端文件夹）", InitialDirectory = Directory.Exists(root) ? root : AppContext.BaseDirectory };
-        if (picker.ShowDialog(this) != true) return;
-        try { settings = settings with { InstallDirectory = picker.FolderName }; JsonFiles.Write(settingsPath, settings); Configure(); await Run(async ct => { engine.Recover(); if (settings.ManifestUrl.Length > 0) await Check(ct); else LocalOnly(); }); }
+        var dialog = new SettingsWindow(settings, root, settingsPath) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Result == null) return;
+        try { settings = dialog.Result; Configure(); await Run(async ct => { engine.Recover(); if (settings.ManifestUrl.Length > 0) await Check(ct); else LocalOnly(); }); }
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
     void Community_Click(object sender, RoutedEventArgs e)
