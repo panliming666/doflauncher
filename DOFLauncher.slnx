@@ -1,0 +1,1 @@
+<Solution><Project Path="src/DOFLauncher.Core/DOFLauncher.Core.csproj"/><Project Path="src/DOFLauncher.App/DOFLauncher.App.csproj"/><Project Path="src/DOFLauncher.Publish/DOFLauncher.Publish.csproj"/><Project Path="tests/DOFLauncher.Tests/DOFLauncher.Tests.csproj"/></Solution>

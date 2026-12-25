@@ -1,0 +1,14 @@
+**/bin/
+**/obj/
+artifacts/
+.vs/
+.doflauncher/
+*.user
+*.private.pem
+launcher.settings.json
+connection.json
+remote100.json
+key.txt
+*.db
+*.log
+test-results/

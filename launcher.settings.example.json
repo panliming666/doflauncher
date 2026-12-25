@@ -1,0 +1,13 @@
+{
+  "title": "阿拉德 · DOF",
+  "channel": "100cn-stable",
+  "installDirectory": ".",
+  "manifestUrl": "",
+  "updatePublicKeyPem": "",
+  "communityUrl": "",
+  "hostPath": "服务端/100CN典藏启动器/100CN启动器.exe",
+  "gamePath": "客户端/DNF.exe",
+  "pvfPath": "客户端/Script.pvf",
+  "endpointPath": "客户端/remote100.json",
+  "developmentLoopbackHttp": false
+}

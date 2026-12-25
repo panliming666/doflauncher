@@ -1,0 +1,12 @@
+{
+  "success": true,
+  "kind": "actual_self_contained_publisher_and_checker_http_smoke",
+  "source_files_published": 4,
+  "initial_changed": 4,
+  "after_changed": 0,
+  "personal_keyboard_preserved": true,
+  "private_and_server_files_excluded": true,
+  "endpoint_identity_preserved": true,
+  "player_server_accessed": false,
+  "game_executed": false
+}

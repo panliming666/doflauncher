@@ -1,0 +1,1 @@
+<Project><PropertyGroup><Version>0.1.0</Version><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><LangVersion>latest</LangVersion><TreatWarningsAsErrors>true</TreatWarningsAsErrors><Deterministic>true</Deterministic></PropertyGroup></Project>

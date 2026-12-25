@@ -1,0 +1,14 @@
+{
+  "version": "0.1.0",
+  "platform": "Windows x64",
+  "build": "Release, .NET 10, zero warnings and errors",
+  "automatedChecks": 34,
+  "automatedFailures": 0,
+  "actualLoopbackHttp": true,
+  "actualSelfContainedPublisherSmoke": true,
+  "stdioHostContract": "synthetic host, credentials through stdin, failure response rejected",
+  "wpfOffscreenLayouts": ["960x640", "1180x760", "1440x900"],
+  "realGameLoginAndDungeon": "not yet verified",
+  "productionUpdateHosting": "not configured",
+  "onlineGameServiceModified": false
+}

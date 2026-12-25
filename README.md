@@ -1,0 +1,93 @@
+# DOF Launcher · 阿拉德
+
+面向现有 **100CN C# 接入方式**的独立 Windows 登录器。保留配套启动宿主、DnfBridge 和证书校验，重新设计界面，并增加客户端在线更新与发布工具。后续 Rust 服务端对齐相同接入契约后，继续沿用这一接入方式。
+
+![登录器界面](docs/preview.png)
+
+## 玩家使用
+
+1. 从项目发行版或维护者处取得 Windows x64 测试包，将玩家包解压到现有100CN发行版根目录，与“客户端”“服务端”文件夹同级。
+2. 维护者配置好 `launcher.settings.json` 后启动 `DOFLauncher.exe`。原100CN启动组件需要管理员权限，启动时会出现 Windows 授权提示。
+3. 登录器自动检查更新。有更新时点击“更新客户端”，下载和安装完成后按钮变为“开始游戏”；输入账号、密码后启动。
+4. 文件损坏时点击左侧“修复”，执行完整校验。正常启动使用文件大小、修改时间和已校验摘要缓存，避免每次重新读取几十GB资源。
+
+只记住账号，不保存密码。游戏运行期间不安装更新；下载暂停后可继续。未配置更新源时明确显示本地模式，不会伪装成已联网校验。
+
+游戏客户端、启动宿主、`us100_client.dll`、DnfBridge和实际服务器连接配置仍来自同一配套发行版；本仓库不提供游戏资源或服务器私钥。
+
+## 支持的更新
+
+- 维护者扫描完整客户端，生成**全文件目录清单**；玩家只下载缺失或改变的文件，可跨过多个旧版本直接到最新版。
+- HTTPS下载、P-256签名清单、SHA256文件校验、HTTP Range续传；不支持Range的服务器自动重新下载该文件。
+- 下载到缓存后再安装；逐文件备份、持久化事务记录、安装失败恢复、下次启动恢复未完成事务。
+- 保留键位、截图、账号记录、连接地址和证书钉住配置。PVF变更时只更新既有`remote100.json`中的PVF摘要，其余字段保留。
+- 仅删除发布清单明确声明或此前受本更新器托管而被新版移除的文件，不扫描删除其他本地文件。
+- 不在游戏运行时替换文件；并发登录器/更新操作互斥。
+
+这是**文件级增量**，不是NPK/PVF的二进制差分。若一个大NPK内部变动，需要下载整个NPK。第一版不通过自身更新通道替换正在运行的登录器EXE；登录器本体升级仍使用新的玩家包。
+
+## 维护者发布
+
+发布工具位于维护者包中，名称为 `DOFLauncher.Publish.exe`。私钥存放在发布电脑的独立目录，切勿上传至网页目录、客户端或Git仓库。
+
+```powershell
+# 首次生成发布密钥
+.\DOFLauncher.Publish.exe keygen D:\DOF-PublishKeys
+
+# 扫描准备好的完整客户端，生成新的独立发布目录
+.\DOFLauncher.Publish.exe publish `
+  --source D:\DNF100 `
+  --out D:\DOF-Releases\release-1 `
+  --key D:\DOF-PublishKeys\update.private.pem `
+  --release 1 --version 1.0.0 --channel 100cn-stable
+
+# 将“公钥”和正式HTTPS更新地址写入玩家发行版的配置
+.\DOFLauncher.Publish.exe configure `
+  --root D:\DNF100 `
+  --url https://updates.example.com/100cn-stable/manifest.json `
+  --public-key D:\DOF-PublishKeys\update.public.pem
+```
+
+发布目录有`manifest.json`、`manifest.json.sig`和`objects/`。上传对象文件后，最后发布清单与签名；新版本使用**递增整数**`--release`，显示版本`--version`不用于字符串大小比较。域名是示例，首次正式分发前必须配置自己的HTTPS文件地址。
+
+需要公告可传`--notes D:\更新说明.txt`；每行一条。需要清理旧版管理文件可传`--previous D:\DOF-Releases\release-1\manifest.json`，发布工具会合并已删除路径，首次接入的旧客户端也可正确清理。禁止把签名不匹配的同序号清单直接覆盖发布；修订时增加发布序号。
+
+发布扫描仅覆盖`客户端/`、`服务端/100CN典藏启动器/`、`服务端/单机通信/`，跳过个人配置、数据库和密钥。发布前仍应检查生成清单，确保输入是客户端发行版，而不是开发目录。
+
+### 目录结构
+
+```text
+DNF100/
+  DOFLauncher.exe
+  launcher.settings.json       # 发布者配置；不包含密码或私钥
+  客户端/
+    DNF.exe
+    Script.pvf
+    remote100.json             # 沿用现有连接配置
+    100Plugins/us100_client.dll
+  服务端/
+    100CN典藏启动器/100CN启动器.exe
+    单机通信/DnfBridge.exe
+```
+
+可把更新文件托管在独立HTTPS静态站点或对象存储前端，不需要替换游戏登录网关或额外启动一套GM服务。服务器应支持Range并按声明返回正确Content-Length/Content-Range。清单下载不自动跟随重定向；使用最终HTTPS地址。
+
+## 构建与检查
+
+需要Windows和.NET 10 SDK。所有项目只使用.NET标准组件，无额外NuGet依赖。
+
+```powershell
+dotnet build DOFLauncher.slnx -c Release
+dotnet run --project tests/DOFLauncher.Tests -c Release
+pwsh -File scripts/build.ps1
+```
+
+`artifacts/`包含独立运行的玩家包和维护者工具包。`--render <输出PNG> <宽> <高>`只用于原生WPF离屏布局检查；它不是游戏或GPU/DPI验收证明。
+
+## 验证范围
+
+更新器有真实本机HTTP及文件事务回归，包含签名拒绝、续传、取消、损坏、保护路径、并发、失败恢复、旧计划拒绝、删除及完整修复。测试只用合成客户端文件，不会访问线上服务器或玩家数据库。
+
+C#接入保留现有`--launcher-stdio`及`CN100_RESULT`契约；不将账号密码放进命令行。**本仓库初版尚未连接实际游戏服务器完成注册、选角和进图验收；正式更新域名也需要由维护者配置。** 编译和更新器通过不代表真实游戏全流程已经通过。
+
+源码来源、验收记录与后续事项见[实现说明](docs/implementation.md)。
