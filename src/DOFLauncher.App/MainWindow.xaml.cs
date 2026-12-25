@@ -36,9 +36,15 @@ public partial class MainWindow : Window
     }
     void LocalOnly()
     {
-        ready = File.Exists(PathPolicy.Resolve(root, settings.GamePath)) && File.Exists(PathPolicy.Resolve(root, settings.HostPath));
-        UpdateTitle.Text = ready ? "本地客户端已找到" : "请选择游戏目录";
-        UpdateDetail.Text = ready ? "尚未配置在线更新源，本次沿用现有客户端。" : "设置 → 选择包含“客户端”和“服务端”文件夹的100CN根目录。";
+        bool filesFound = File.Exists(PathPolicy.Resolve(root, settings.GamePath)) && File.Exists(PathPolicy.Resolve(root, settings.HostPath));
+        ready = filesFound && ConnectionReady();
+        UpdateTitle.Text = ready ? "本地客户端已找到" : filesFound ? "请设置服务器" : "请选择游戏目录";
+        UpdateDetail.Text = ready ? "尚未配置在线更新源，本次沿用现有客户端。" : filesFound ? "设置 → 填写服务器IP；连接资料由维护者预置。" : "设置 → 选择包含“客户端”和“服务端”文件夹的100CN根目录。";
+    }
+    bool ConnectionReady()
+    {
+        try { _ = game.Endpoint(); return true; }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException) { StatusText.Text = ex.Message; return false; }
     }
     async Task Run(Func<CancellationToken, Task> action)
     {
@@ -60,8 +66,8 @@ public partial class MainWindow : Window
         }
         else
         {
-            await engine.ApplyAsync(plan, Progress(), ct); ready = true;
-            UpdateTitle.Text = "客户端已就绪"; UpdateDetail.Text = "已完成文件校验，准备开始今天的冒险。"; UpdateBar.Value = 100;
+            await engine.ApplyAsync(plan, Progress(), ct); ready = ConnectionReady();
+            UpdateTitle.Text = ready ? "客户端已就绪" : "请设置服务器"; UpdateDetail.Text = ready ? "已完成文件校验，准备开始今天的冒险。" : "文件校验已完成，请在设置中填写服务器IP。"; UpdateBar.Value = 100;
         }
         VersionText.Text = "客户端 · " + engine.State.Version;
         ServiceStatus.Text = "更新源已验证 · " + settings.Channel; StatusDot.Fill = new SolidColorBrush(Color.FromRgb(184, 213, 124));
@@ -80,7 +86,6 @@ public partial class MainWindow : Window
         }
         if (!ready) throw new InvalidOperationException("请先完成客户端校验。");
         string account = AccountBox.Text.Trim(), password = PasswordBox.Password; GameAdapter.ValidateCredentials(account, password);
-        using var lease = engine.AcquireInstallLock(); if (engine.HasPendingRecovery) throw new InvalidOperationException("请先修复上次更新。");
         JsonFiles.Write(preferences, new Preferences(RememberAccount.IsChecked == true ? account : ""));
         StatusText.Text = "正在验证账号并启动游戏，首次加载请耐心等待。";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromMinutes(10));

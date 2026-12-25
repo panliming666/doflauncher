@@ -1,8 +1,8 @@
 {
-  "version": "0.1.1",
+  "version": "0.1.2",
   "platform": "Windows x64",
   "build": "Release, .NET 10, zero warnings and errors",
-  "automatedChecks": 42,
+  "automatedChecks": 49,
   "automatedFailures": 0,
   "actualLoopbackHttp": true,
   "actualSelfContainedPublisherSmoke": true,

@@ -13,7 +13,7 @@ public partial class App : Application
         if (e.Args.Length >= 2 && (e.Args[0] == "--render" || renderSettings))
         {
             window.Width = e.Args.Length >= 4 ? double.Parse(e.Args[2], System.Globalization.CultureInfo.InvariantCulture) : renderSettings ? 650 : 1180;
-            window.Height = e.Args.Length >= 4 ? double.Parse(e.Args[3], System.Globalization.CultureInfo.InvariantCulture) : renderSettings ? 740 : 760;
+            window.Height = e.Args.Length >= 4 ? double.Parse(e.Args[3], System.Globalization.CultureInfo.InvariantCulture) : renderSettings ? 620 : 760;
             Dispatcher.InvokeAsync(() => {
                 try {
                     // Desktop hosts may force a physical window size. Exercise requested

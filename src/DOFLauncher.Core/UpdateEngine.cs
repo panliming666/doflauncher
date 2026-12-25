@@ -164,7 +164,7 @@ public sealed class UpdateEngine(HttpClient http, LauncherSettings settings, str
             string staged = Internal("cache/endpoint-" + id + ".json"); await File.WriteAllTextAsync(staged, node.ToJsonString(JsonFiles.Options), ct);
             changes.Add((settings.EndpointPath, staged, true));
         }
-        var next = new InstalledState(plan.Manifest.Release, plan.Manifest.Version, plan.ManifestHash, plan.Manifest.Files.Select(f => f.Path).ToArray());
+        var next = new InstalledState(plan.Manifest.Release, plan.Manifest.Version, plan.ManifestHash, plan.Manifest.Files.Select(f => f.Path).ToArray(), plan.Manifest.PvfSha256);
         string stateStaged = Internal("cache/state-" + id + ".json"); JsonFiles.Write(stateStaged, next);
         changes.Add((".doflauncher/state.json", stateStaged, true));
         var journal = new UpdateJournal(id, []);

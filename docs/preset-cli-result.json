@@ -1,0 +1,9 @@
+{
+  "success": true,
+  "kind": "actual_windows_publisher_preset_command",
+  "port_and_public_identity_written": true,
+  "player_only_enters_host": true,
+  "credentials_and_source_host_excluded": true,
+  "no_server_deployment_required": true,
+  "game_or_server_started": false
+}

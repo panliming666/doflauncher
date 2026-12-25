@@ -1,4 +1,4 @@
-param([string]$Dotnet = 'dotnet')
+param([string]$Dotnet = 'dotnet', [string]$ServerConnectionFile = '')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 Push-Location $repo
@@ -16,10 +16,16 @@ try {
     Copy-Item -LiteralPath 'launcher.settings.example.json' -Destination (Join-Path $player 'launcher.settings.example.json')
     Copy-Item -LiteralPath 'README.md' -Destination (Join-Path $player '使用说明.md')
     Copy-Item -LiteralPath 'README.md' -Destination (Join-Path $publisher '发布说明.md')
+    $playerFiles = @((Join-Path $player 'DOFLauncher.exe'),(Join-Path $player 'launcher.settings.example.json'),(Join-Path $player '使用说明.md'))
+    if ($ServerConnectionFile) {
+        & (Join-Path $publisher 'DOFLauncher.Publish.exe') preset-server --root $player --connection $ServerConnectionFile
+        if ($LASTEXITCODE -ne 0) { throw '服务器预置失败，停止出包' }
+        $playerFiles += (Join-Path $player 'launcher.settings.json')
+    }
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $playerZip = Join-Path $repo "artifacts/DOFLauncher-玩家测试包-$stamp.zip"
     $publisherZip = Join-Path $repo "artifacts/DOFLauncher-维护者工具-$stamp.zip"
-    Compress-Archive -LiteralPath @((Join-Path $player 'DOFLauncher.exe'),(Join-Path $player 'launcher.settings.example.json'),(Join-Path $player '使用说明.md')) -DestinationPath $playerZip
+    Compress-Archive -LiteralPath $playerFiles -DestinationPath $playerZip
     Compress-Archive -LiteralPath @((Join-Path $publisher 'DOFLauncher.Publish.exe'),(Join-Path $publisher '发布说明.md')) -DestinationPath $publisherZip
     Get-FileHash -Algorithm SHA256 -LiteralPath $playerZip,$publisherZip
 } finally { Pop-Location }

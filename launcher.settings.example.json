@@ -2,6 +2,8 @@
   "title": "阿拉德 · DOF",
   "channel": "100cn-stable",
   "installDirectory": ".",
+  "serverHost": "",
+  "serverPreset": null,
   "manifestUrl": "",
   "updatePublicKeyPem": "",
   "communityUrl": "",

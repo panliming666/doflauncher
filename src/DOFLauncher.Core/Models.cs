@@ -20,6 +20,8 @@ public sealed record LauncherSettings
     public string Title { get; init; } = "阿拉德 · DOF";
     public string Channel { get; init; } = "100cn-stable";
     public string InstallDirectory { get; init; } = ".";
+    public string ServerHost { get; init; } = "";
+    public ServerConnectionPreset? ServerPreset { get; init; }
     public string ManifestUrl { get; init; } = "";
     public string UpdatePublicKeyPem { get; init; } = "";
     public string CommunityUrl { get; init; } = "";
@@ -28,6 +30,29 @@ public sealed record LauncherSettings
     public string PvfPath { get; init; } = "客户端/Script.pvf";
     public string EndpointPath { get; init; } = "客户端/remote100.json";
     public bool DevelopmentLoopbackHttp { get; init; }
+}
+public sealed record ServerConnectionPreset
+{
+    public int Port { get; init; } = 18443;
+    public string CertificateSha256 { get; init; } = "";
+    public string PvfSha256 { get; init; } = "";
+
+    public void Validate()
+    {
+        static bool Hash(string s) => s.Length == 64 && s.All(Uri.IsHexDigit);
+        if (Port is < 1 or > 65535 || !Hash(CertificateSha256) || !Hash(PvfSha256))
+            throw new InvalidDataException("发行包的服务器预置资料不完整，请使用维护者提供的配套发行包。");
+    }
+    public static ServerConnectionPreset FromConnection(byte[] bytes)
+    {
+        if (bytes.Length is 0 or > 65536) throw new InvalidDataException("公开连接配置大小无效。");
+        using var doc = JsonDocument.Parse(bytes);
+        var source = doc.RootElement;
+        if (source.ValueKind != JsonValueKind.Object) throw new InvalidDataException("公开连接配置格式无效。");
+        foreach (var p in source.EnumerateObject()) if (p.Name.Equals("endpoint", StringComparison.OrdinalIgnoreCase)) { source = p.Value; break; }
+        var preset = JsonSerializer.Deserialize<ServerConnectionPreset>(source.GetRawText(), JsonFiles.Options) ?? throw new InvalidDataException("公开连接配置为空。");
+        preset.Validate(); return preset;
+    }
 }
 public sealed record ReleaseFile(string Path, long Size, string Sha256);
 public sealed record ReleaseManifest
@@ -42,7 +67,7 @@ public sealed record ReleaseManifest
     public List<ReleaseFile> Files { get; init; } = [];
     public List<string> DeletedFiles { get; init; } = [];
 }
-public sealed record InstalledState(long Release = 0, string Version = "未登记", string ManifestSha256 = "", string[]? ManagedFiles = null);
+public sealed record InstalledState(long Release = 0, string Version = "未登记", string ManifestSha256 = "", string[]? ManagedFiles = null, string PvfSha256 = "");
 public sealed record FileStamp(string Path, long Size, long WriteTicks, string Sha256);
 public sealed record UpdateProgress(string Phase, string Detail, long Completed = 0, long Total = 0)
 {

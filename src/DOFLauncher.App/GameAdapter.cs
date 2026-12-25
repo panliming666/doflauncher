@@ -23,7 +23,7 @@ public sealed class GameAdapter(LauncherSettings settings, string root)
     }
     public RemoteEndpoint Endpoint()
     {
-        var endpoint = JsonFiles.Read<RemoteEndpoint>(PathPolicy.Resolve(root, settings.EndpointPath, true)); endpoint.Validate(); return endpoint;
+        return ConnectionSettingsStore.ResolveEndpoint(settings, root) ?? throw new InvalidOperationException("此发行包尚未预置服务器资料。维护者部署后预置一次即可，玩家不需要导入文件。");
     }
     public async Task<string> RegisterAsync(string account, string password, CancellationToken ct)
     {
@@ -43,9 +43,12 @@ public sealed class GameAdapter(LauncherSettings settings, string root)
         ValidateCredentials(account, password);
         string host = PathPolicy.Resolve(root, settings.HostPath); string game = PathPolicy.Resolve(root, settings.GamePath);
         if (!File.Exists(host) || !File.Exists(game)) throw new FileNotFoundException("未找到完整客户端，请在设置中选择100CN客户端根目录。");
+        using var lease = ConnectionSettingsStore.AcquireConnectionLock(root);
+        if (File.Exists(PathPolicy.Resolve(root, ".doflauncher/transaction.json", true))) throw new InvalidOperationException("请先修复上次未完成的更新。");
         var endpoint = Endpoint(); string pvf = PathPolicy.Resolve(root, settings.PvfPath);
         if (!File.Exists(pvf) || !(await Signatures.HashFileAsync(pvf, ct)).Equals(endpoint.PvfSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("客户端PVF与服务器连接配置不一致，请先完成配套更新。");
         if (IsGameRunning(root)) throw new InvalidOperationException("游戏或启动组件已在运行，请返回游戏窗口。");
+        ConnectionSettingsStore.WriteEndpoint(root, settings, endpoint);
         var start = new ProcessStartInfo(host) { WorkingDirectory = Path.GetDirectoryName(host)!, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false) };
         start.ArgumentList.Add("--launcher-stdio"); start.Environment.Remove("CN100_MYSQL_CONNECTION");
         using var process = Process.Start(start) ?? throw new IOException("无法启动100CN组件。");

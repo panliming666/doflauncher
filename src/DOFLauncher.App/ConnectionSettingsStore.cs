@@ -8,6 +8,62 @@ namespace DOFLauncher;
 
 public static class ConnectionSettingsStore
 {
+    public static RemoteEndpoint? ResolveEndpoint(LauncherSettings settings, string root, string? selectedHost = null)
+    {
+        string path = PathPolicy.Resolve(root, settings.EndpointPath, true);
+        RemoteEndpoint? existing = File.Exists(path) ? ParseConnection(File.ReadAllBytes(path)) : null;
+        ServerConnectionPreset? preset = settings.ServerPreset;
+        if (preset == null && existing != null)
+            preset = new() { Port = existing.Port, CertificateSha256 = existing.CertificateSha256, PvfSha256 = existing.PvfSha256 };
+        if (preset == null) return null;
+        preset.Validate();
+        string host = (selectedHost ?? (settings.ServerHost.Length > 0 ? settings.ServerHost : existing?.Host) ?? "").Trim();
+        if (host.Length == 0) throw new InvalidDataException("请先在设置中填写服务器IP。");
+        // A verified resource update may have advanced the generated endpoint's PVF.
+        string pvf = existing != null && existing.Port == preset.Port && existing.CertificateSha256.Equals(preset.CertificateSha256, StringComparison.OrdinalIgnoreCase)
+            ? existing.PvfSha256 : preset.PvfSha256;
+        string statePath = PathPolicy.Resolve(root, ".doflauncher/state.json", true);
+        if (File.Exists(statePath))
+        {
+            var state = JsonFiles.Read<InstalledState>(statePath);
+            if (state.PvfSha256.Length == 64 && state.PvfSha256.All(Uri.IsHexDigit) && (state.ManagedFiles ?? []).Contains(settings.PvfPath, StringComparer.OrdinalIgnoreCase))
+                pvf = state.PvfSha256;
+        }
+        var result = new RemoteEndpoint { Host = host, Port = preset.Port, CertificateSha256 = preset.CertificateSha256, PvfSha256 = pvf };
+        result.Validate(); return result;
+    }
+
+    public static LauncherSettings SavePlayerSettings(string settingsFile, LauncherSettings settings, Func<bool> gameRunning)
+    {
+        if (Uri.CheckHostName(settings.ServerHost.Trim()) == UriHostNameType.Unknown) throw new InvalidDataException("请填写有效的服务器IP或域名。");
+        string root = NormalizeInstallRoot(settings.InstallDirectory, Path.GetDirectoryName(Path.GetFullPath(settingsFile))!);
+        var endpoint = ResolveEndpoint(settings, root);
+        var preset = settings.ServerPreset ?? (endpoint == null ? null : new ServerConnectionPreset { Port = endpoint.Port, CertificateSha256 = endpoint.CertificateSha256, PvfSha256 = endpoint.PvfSha256 });
+        var saved = settings with { InstallDirectory = root, ServerHost = settings.ServerHost.Trim(), ServerPreset = preset };
+        Save(settingsFile, saved, endpoint, gameRunning);
+        return saved;
+    }
+
+    public static IDisposable AcquireConnectionLock(string root)
+    {
+        Directory.CreateDirectory(PathPolicy.Resolve(root, ".doflauncher", true));
+        return new FileStream(PathPolicy.Resolve(root, ".doflauncher/update.lock", true), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+
+    public static void WriteEndpoint(string root, LauncherSettings settings, RemoteEndpoint endpoint)
+    {
+        endpoint.Validate(); string path = PathPolicy.Resolve(root, settings.EndpointPath, true);
+        JsonObject node = File.Exists(path) ? JsonNode.Parse(File.ReadAllBytes(path))?.AsObject() ?? throw new InvalidDataException("原连接配置无效。") : new();
+        bool changed = !File.Exists(path);
+        foreach (var p in JsonSerializer.SerializeToNode(endpoint, RemoteProtocol.Json)!.AsObject())
+        {
+            string key = node.Select(x => x.Key).FirstOrDefault(x => x.Equals(p.Key, StringComparison.OrdinalIgnoreCase)) ?? p.Key;
+            if (!JsonNode.DeepEquals(node[key], p.Value)) changed = true;
+            node[key] = p.Value?.DeepClone();
+        }
+        if (changed) JsonFiles.Write(path, node);
+    }
+
     public static string NormalizeInstallRoot(string directory, string baseDirectory)
     {
         string root = Path.GetFullPath(directory, baseDirectory);
@@ -65,14 +121,7 @@ public static class ConnectionSettingsStore
         {
             if (endpoint != null)
             {
-                // Preserve unknown existing fields, but only import the four public endpoint fields.
-                JsonObject node = before == null ? new() : JsonNode.Parse(before)?.AsObject() ?? throw new InvalidDataException("原连接配置无效。");
-                foreach (var p in JsonSerializer.SerializeToNode(endpoint, RemoteProtocol.Json)!.AsObject())
-                {
-                    string key = node.Select(x => x.Key).FirstOrDefault(x => x.Equals(p.Key, StringComparison.OrdinalIgnoreCase)) ?? p.Key;
-                    node[key] = p.Value?.DeepClone();
-                }
-                JsonFiles.Write(path, node); written = true;
+                WriteEndpoint(root, settings, endpoint); written = true;
             }
             JsonFiles.Write(settingsFile, settings);
         }

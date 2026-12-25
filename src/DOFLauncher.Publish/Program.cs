@@ -6,7 +6,7 @@ using System.Text.Json;
 Console.OutputEncoding = Encoding.UTF8;
 try
 {
-    if (args.Length == 0) throw new ArgumentException("用法：keygen <目录> | publish --source <客户端根目录> --out <发布目录> --key <私钥> --release <递增整数> --version <显示版本> [--channel 100cn-stable] [--notes <说明文件>] [--previous <旧清单>] | configure --root <客户端根目录> --url <HTTPS清单地址> --public-key <公钥>");
+    if (args.Length == 0) throw new ArgumentException("用法：keygen <目录> | preset-server --root <玩家包目录> --connection <公开连接配置> | publish --source <客户端根目录> --out <发布目录> --key <私钥> --release <递增整数> --version <显示版本> [--channel 100cn-stable] [--notes <说明文件>] [--previous <旧清单>] | configure --root <客户端根目录> --url <HTTPS清单地址> --public-key <公钥>");
     var options = new Dictionary<string, string>(StringComparer.Ordinal);
     for (int i = 1; i + 1 < args.Length; i += 2) options[args[i]] = args[i + 1];
     string Required(string k) => options.TryGetValue("--" + k, out var v) ? v : throw new ArgumentException("缺少 --" + k);
@@ -21,6 +21,17 @@ try
         using (var writer = new StreamWriter(output)) writer.Write(key.ExportPkcs8PrivateKeyPem());
         File.WriteAllText(publicFile, key.ExportSubjectPublicKeyInfoPem());
         Console.WriteLine("发布密钥已生成。私钥只留在发布电脑，客户端只配置公钥。");
+    }
+    else if (args[0] == "preset-server")
+    {
+        string root = Path.GetFullPath(Required("root")); string source = Required("connection");
+        if (new FileInfo(source).Length > 65536) throw new InvalidDataException("公开连接配置过大。");
+        var preset = ServerConnectionPreset.FromConnection(File.ReadAllBytes(source));
+        string file = Path.Combine(root, "launcher.settings.json");
+        var settings = File.Exists(file) ? JsonFiles.Read<LauncherSettings>(file) : new();
+        // Write only public connection identity; never copy arbitrary fields or credentials.
+        JsonFiles.Write(file, settings with { InstallDirectory = ".", ServerHost = "", ServerPreset = preset });
+        Console.WriteLine("已将公开服务器资料预置到发行包。连同launcher.settings.json分发，玩家只需填写IP。");
     }
     else if (args[0] == "configure")
     {
