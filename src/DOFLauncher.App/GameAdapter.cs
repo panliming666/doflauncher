@@ -25,9 +25,20 @@ public sealed class GameAdapter(LauncherSettings settings, string root)
     {
         return ConnectionSettingsStore.ResolveEndpoint(settings, root) ?? throw new InvalidOperationException("此发行包尚未预置服务器资料。维护者部署后预置一次即可，玩家不需要导入文件。");
     }
+    // The server, not this player-side launcher, decides whether the current PVF is compatible.
+    // Report the actual file identity required by the existing host/remote protocol; never substitute
+    // the preset hash to make an incompatible file appear valid.
+    async Task<RemoteEndpoint> CurrentClientEndpointAsync(CancellationToken ct)
+    {
+        var endpoint = Endpoint();
+        string pvf = PathPolicy.Resolve(root, settings.PvfPath);
+        if (!File.Exists(pvf)) throw new FileNotFoundException("未找到客户端 Script.pvf，请检查客户端是否完整。");
+        endpoint.PvfSha256 = await Signatures.HashFileAsync(pvf, ct);
+        return endpoint;
+    }
     public async Task<string> RegisterAsync(string account, string password, CancellationToken ct)
     {
-        ValidateCredentials(account, password); var endpoint = Endpoint();
+        ValidateCredentials(account, password); var endpoint = await CurrentClientEndpointAsync(ct);
         using var connection = await RemoteTlsConnection.ConnectAsync(endpoint, ct);
         await RemoteProtocol.WriteAsync(connection.Stream, new RemoteRequest { Action = "register", Account = account, Password = password, PvfSha256 = endpoint.PvfSha256 }, ct);
         var reply = await RemoteProtocol.ReadAsync<RemoteReply>(connection.Stream, ct);
@@ -45,8 +56,7 @@ public sealed class GameAdapter(LauncherSettings settings, string root)
         if (!File.Exists(host) || !File.Exists(game)) throw new FileNotFoundException("未找到完整客户端，请在设置中选择100CN客户端根目录。");
         using var lease = ConnectionSettingsStore.AcquireConnectionLock(root);
         if (File.Exists(PathPolicy.Resolve(root, ".doflauncher/transaction.json", true))) throw new InvalidOperationException("请先修复上次未完成的更新。");
-        var endpoint = Endpoint(); string pvf = PathPolicy.Resolve(root, settings.PvfPath);
-        if (!File.Exists(pvf) || !(await Signatures.HashFileAsync(pvf, ct)).Equals(endpoint.PvfSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("客户端PVF与服务器连接配置不一致，请先完成配套更新。");
+        var endpoint = await CurrentClientEndpointAsync(ct);
         if (IsGameRunning(root)) throw new InvalidOperationException("游戏或启动组件已在运行，请返回游戏窗口。");
         ConnectionSettingsStore.WriteEndpoint(root, settings, endpoint);
         var start = new ProcessStartInfo(host) { WorkingDirectory = Path.GetDirectoryName(host)!, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false) };

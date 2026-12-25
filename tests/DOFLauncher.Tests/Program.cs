@@ -69,6 +69,26 @@ await Test("新安装先完成资源更新，随后按预置自动生成最新�
 await Test("自动读取旧客户端资料时保持新版PVF及预置证书", () => { using var f = new Fixture(); f.Write("客户端/DNF.exe", "fixture"); f.Write("客户端/remote100.json", JsonSerializer.Serialize(new { host = "old.example", port = 18443, certificateSha256 = new string('a',64), pvfSha256 = new string('c',64) })); var settings = new LauncherSettings { InstallDirectory = f.Root, ServerHost = "new.example", ServerPreset = new() { Port = 18443, CertificateSha256 = new string('a',64), PvfSha256 = new string('b',64) } }; var endpoint = DOFLauncher.ConnectionSettingsStore.ResolveEndpoint(settings,f.Root)!; Assert(endpoint.Host == "new.example" && endpoint.PvfSha256 == new string('c',64) && endpoint.CertificateSha256 == new string('a',64)); return Task.CompletedTask; });
 await Test("预置身份优先，不能被旧连接文件中的不同证书覆盖", () => { using var f = new Fixture(); f.Write("客户端/remote100.json", JsonSerializer.Serialize(new { host = "old.example", port = 18443, certificateSha256 = new string('a',64), pvfSha256 = new string('c',64) })); var settings = new LauncherSettings { ServerHost = "new.example", ServerPreset = new() { Port = 18443, CertificateSha256 = new string('b',64), PvfSha256 = new string('d',64) } }; var endpoint = DOFLauncher.ConnectionSettingsStore.ResolveEndpoint(settings,f.Root)!; Assert(endpoint.CertificateSha256 == new string('b',64) && endpoint.PvfSha256 == new string('d',64)); return Task.CompletedTask; });
 await Test("无连接文件时，预置模式仍能生成配置并调用C#模拟宿主", async () => { using var f = new HostFixture(usePreset:true); Assert(!File.Exists(Path.Combine(f.Root,"客户端","remote100.json"))); string result = await f.Game.LaunchAsync("fixture-user", "fixture-password", CancellationToken.None); Assert(result == "fixture stdio accepted" && File.Exists(Path.Combine(f.Root,"客户端","remote100.json"))); });
+await Test("手动更新PVF后仍启动：提交真实摘要并保持原证书", async () => {
+ using var f = new HostFixture(usePreset:true);
+ string pvf = Path.Combine(f.Root,"客户端","Script.pvf"), endpointPath = Path.Combine(f.Root,"客户端","remote100.json");
+ byte[] first = Encoding.UTF8.GetBytes("manually-updated-pvf"); File.WriteAllBytes(pvf, first);
+ string result = await f.Game.LaunchAsync("fixture-user", "fixture-password", CancellationToken.None);
+ Assert(result == "fixture stdio accepted");
+ var endpoint = DOFLauncher.ConnectionSettingsStore.ParseConnection(File.ReadAllBytes(endpointPath));
+ Assert(endpoint.PvfSha256 == Signatures.Hash(first) && endpoint.CertificateSha256 == new string('a',64) && endpoint.Host == "127.0.0.1" && endpoint.Port == 18443);
+ byte[] second = Encoding.UTF8.GetBytes("later-pvf"); File.WriteAllBytes(pvf, second);
+ result = await f.Game.LaunchAsync("fixture-user", "fixture-password", CancellationToken.None);
+ Assert(result == "fixture stdio accepted");
+ endpoint = DOFLauncher.ConnectionSettingsStore.ParseConnection(File.ReadAllBytes(endpointPath));
+ Assert(endpoint.PvfSha256 == Signatures.Hash(second) && endpoint.CertificateSha256 == new string('a',64));
+});
+await Test("缺失PVF仍明确报告客户端不完整", async () => {
+ using var f = new HostFixture(usePreset:true);
+ File.Delete(Path.Combine(f.Root,"客户端","Script.pvf"));
+ await Reject(() => f.Game.LaunchAsync("fixture-user", "fixture-password", CancellationToken.None));
+ Assert(!File.Exists(Path.Combine(f.Root,"客户端","remote100.json")));
+});
 await Test("便携包：选择 DNF.exe 后自动补齐独立目录的启动组件", () => {
  using var package = new Fixture(); using var game = new Fixture();
  WritePortableFixture(package); game.Write("客户端/DNF.exe", "fixture game");
