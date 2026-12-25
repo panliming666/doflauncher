@@ -15,7 +15,8 @@ public partial class SettingsWindow : Window
     public SettingsWindow(LauncherSettings settings, string root, string settingsFile)
     {
         InitializeComponent(); original = settings; this.settingsFile = settingsFile; keyPem = settings.UpdatePublicKeyPem;
-        DirectoryBox.Text = root; UpdateUrlBox.Text = settings.ManifestUrl;
+        string executable = Path.Combine(root, "客户端", "DNF.exe");
+        DirectoryBox.Text = File.Exists(executable) ? executable : ""; UpdateUrlBox.Text = settings.ManifestUrl;
         KeyStatus.Text = keyPem.Length > 0 ? "已配置更新公钥" : "更新公钥尚未配置";
         ShowConnection(root);
     }
@@ -42,10 +43,11 @@ public partial class SettingsWindow : Window
 
     void Browse_Click(object sender, RoutedEventArgs e)
     {
-        var picker = new OpenFolderDialog { Title = "选择100CN根目录或其中的客户端文件夹" };
-        if (Directory.Exists(DirectoryBox.Text)) picker.InitialDirectory = DirectoryBox.Text;
+        var picker = new OpenFileDialog { Title = "选择配套客户端的 DNF.exe", Filter = "DNF 客户端|DNF.exe", CheckFileExists = true };
+        if (File.Exists(DirectoryBox.Text)) picker.InitialDirectory = Path.GetDirectoryName(DirectoryBox.Text)!;
+        else if (Directory.Exists(DirectoryBox.Text)) picker.InitialDirectory = DirectoryBox.Text;
         if (picker.ShowDialog(this) != true) return;
-        try { DirectoryBox.Text = ConnectionSettingsStore.NormalizeInstallRoot(picker.FolderName, AppContext.BaseDirectory); ShowConnection(DirectoryBox.Text); ErrorText.Text = ""; }
+        try { string root = ConnectionSettingsStore.NormalizeInstallRoot(picker.FileName, AppContext.BaseDirectory); DirectoryBox.Text = Path.Combine(root, "客户端", "DNF.exe"); ShowConnection(root); ErrorText.Text = ""; }
         catch (Exception ex) { ErrorText.Text = ex.Message; }
     }
 
@@ -54,7 +56,7 @@ public partial class SettingsWindow : Window
         try
         {
             string root = ConnectionSettingsStore.NormalizeInstallRoot(DirectoryBox.Text.Trim(), AppContext.BaseDirectory);
-            DirectoryBox.Text = root;
+            DirectoryBox.Text = Path.Combine(root, "客户端", "DNF.exe");
             if (!root.Equals(loadedRoot, StringComparison.OrdinalIgnoreCase)) ShowConnection(root);
         }
         catch { }
@@ -68,17 +70,21 @@ public partial class SettingsWindow : Window
         catch (Exception ex) { ErrorText.Text = "无法导入更新公钥：" + ex.Message; }
     }
 
-    void Save_Click(object sender, RoutedEventArgs e)
+    async void Save_Click(object sender, RoutedEventArgs e)
     {
         try
         {
             string root = ConnectionSettingsStore.NormalizeInstallRoot(DirectoryBox.Text.Trim(), AppContext.BaseDirectory);
             var next = original with { InstallDirectory = root, ServerHost = HostBox.Text.Trim(), ManifestUrl = UpdateUrlBox.Text.Trim(), UpdatePublicKeyPem = keyPem, DevelopmentLoopbackHttp = false };
-            Result = ConnectionSettingsStore.SavePlayerSettings(settingsFile, next, () => GameAdapter.IsGameRunning(root));
+            ErrorText.Text = "正在校验配置并准备缺失的接入组件…";
+            IsEnabled = false;
+            Result = await Task.Run(() => ConnectionSettingsStore.SavePlayerSettings(settingsFile, next, () => GameAdapter.IsGameRunning(root)));
             DialogResult = true;
         }
         catch (Exception ex) { ErrorText.Text = ex.Message; }
+        finally { IsEnabled = true; }
     }
 
     void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
 }
+

@@ -69,7 +69,34 @@ await Test("新安装先完成资源更新，随后按预置自动生成最新�
 await Test("自动读取旧客户端资料时保持新版PVF及预置证书", () => { using var f = new Fixture(); f.Write("客户端/DNF.exe", "fixture"); f.Write("客户端/remote100.json", JsonSerializer.Serialize(new { host = "old.example", port = 18443, certificateSha256 = new string('a',64), pvfSha256 = new string('c',64) })); var settings = new LauncherSettings { InstallDirectory = f.Root, ServerHost = "new.example", ServerPreset = new() { Port = 18443, CertificateSha256 = new string('a',64), PvfSha256 = new string('b',64) } }; var endpoint = DOFLauncher.ConnectionSettingsStore.ResolveEndpoint(settings,f.Root)!; Assert(endpoint.Host == "new.example" && endpoint.PvfSha256 == new string('c',64) && endpoint.CertificateSha256 == new string('a',64)); return Task.CompletedTask; });
 await Test("预置身份优先，不能被旧连接文件中的不同证书覆盖", () => { using var f = new Fixture(); f.Write("客户端/remote100.json", JsonSerializer.Serialize(new { host = "old.example", port = 18443, certificateSha256 = new string('a',64), pvfSha256 = new string('c',64) })); var settings = new LauncherSettings { ServerHost = "new.example", ServerPreset = new() { Port = 18443, CertificateSha256 = new string('b',64), PvfSha256 = new string('d',64) } }; var endpoint = DOFLauncher.ConnectionSettingsStore.ResolveEndpoint(settings,f.Root)!; Assert(endpoint.CertificateSha256 == new string('b',64) && endpoint.PvfSha256 == new string('d',64)); return Task.CompletedTask; });
 await Test("无连接文件时，预置模式仍能生成配置并调用C#模拟宿主", async () => { using var f = new HostFixture(usePreset:true); Assert(!File.Exists(Path.Combine(f.Root,"客户端","remote100.json"))); string result = await f.Game.LaunchAsync("fixture-user", "fixture-password", CancellationToken.None); Assert(result == "fixture stdio accepted" && File.Exists(Path.Combine(f.Root,"客户端","remote100.json"))); });
+await Test("便携包：选择 DNF.exe 后自动补齐独立目录的启动组件", () => {
+ using var package = new Fixture(); using var game = new Fixture();
+ WritePortableFixture(package); game.Write("客户端/DNF.exe", "fixture game");
+ string selected = DOFLauncher.ConnectionSettingsStore.NormalizeInstallRoot(game.Full("客户端/DNF.exe"), package.Root);
+ Assert(selected.Equals(game.Root, StringComparison.OrdinalIgnoreCase));
+ var settings = new LauncherSettings { InstallDirectory = selected, ServerHost = "game.example", ServerPreset = new() { Port=18443, CertificateSha256=new string('a', 64), PvfSha256=new string('b', 64) } };
+ DOFLauncher.ConnectionSettingsStore.SavePlayerSettings(package.Full("launcher.settings.json"), settings, () => false);
+ Assert(game.Read("服务端/100CN典藏启动器/100CN启动器.exe") == "bundle" && game.Read("服务端/单机通信/DnfBridge.exe") == "bundle" && game.Read("服务端/运行库/LICENSE.txt") == "bundle");
+ Assert(game.Read("客户端/DNF.exe") == "fixture game");
+ game.Write("服务端/100CN典藏启动器/100CN启动器.exe", "existing");
+ DOFLauncher.PortableAccess.EnsureInstalled(package.Root, game.Root);
+ Assert(game.Read("服务端/100CN典藏启动器/100CN启动器.exe") == "existing");
+ return Task.CompletedTask;
+});
+await Test("便携包：已有接入组件不完整时不覆盖", async () => {
+ using var package = new Fixture(); using var game = new Fixture(); WritePortableFixture(package);
+ game.Write("服务端/100CN典藏启动器/100CN启动器.exe", "preserve");
+ await Reject(() => Task.Run(() => DOFLauncher.PortableAccess.EnsureInstalled(package.Root, game.Root)));
+ Assert(game.Read("服务端/100CN典藏启动器/100CN启动器.exe") == "preserve" && !File.Exists(game.Full("服务端/单机通信/DnfBridge.exe")));
+});
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed = failed.Count, failures = failed })); Environment.ExitCode = failed.Count == 0 ? 0 : 1;
+
+static void WritePortableFixture(Fixture package)
+{
+ foreach (string file in new[] { "100CN启动器.exe", "100CN启动器.dll", "100CN启动器.deps.json", "100CN启动器.runtimeconfig.json", "coreclr.dll" }) package.Write("服务端/100CN典藏启动器/"+file, "bundle");
+ foreach (string file in new[] { "DnfBridge.exe", "DnfBridge.dll", "DnfBridge.deps.json", "DnfBridge.runtimeconfig.json", "coreclr.dll" }) package.Write("服务端/单机通信/"+file, "bundle");
+ package.Write("服务端/运行库/LICENSE.txt", "bundle"); package.Write("服务端/运行库/ThirdPartyNotices.txt", "bundle");
+}
 
 sealed class SyncProgress(Action<UpdateProgress> action) : IProgress<UpdateProgress> { public void Report(UpdateProgress p) => action(p); }
 sealed class HostFixture : IDisposable
@@ -131,3 +158,4 @@ sealed class LoopbackServer : IAsyncDisposable
  }
  public async ValueTask DisposeAsync() { stop.Cancel(); listener.Stop(); await task; stop.Dispose(); }
 }
+

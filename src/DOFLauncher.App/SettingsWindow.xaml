@@ -2,9 +2,9 @@
 <Grid Margin="26,20"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 <StackPanel Margin="0,0,0,14"><TextBlock Text="让冒险准备就绪" FontSize="23" FontWeight="SemiBold"/><TextBlock Text="选好客户端，填写服务器IP，即可准备出发。" Foreground="#879CA9" FontSize="12" Margin="0,7,0,0"/></StackPanel>
 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0"><StackPanel>
-<TextBlock Text="客户端目录" FontWeight="SemiBold" Margin="0,9,0,8"/>
+<TextBlock Text="游戏客户端 (DNF.exe)" FontWeight="SemiBold" Margin="0,9,0,8"/>
 <DockPanel><Button DockPanel.Dock="Right" Content="浏览…" Background="#273A42" Margin="9,0,0,0" Click="Browse_Click"/><TextBox x:Name="DirectoryBox" AutomationProperties.Name="客户端目录" LostFocus="Directory_LostFocus"/></DockPanel>
-<TextBlock Text="可选择完整100CN根目录，或其中的“客户端”文件夹。" FontSize="10" Foreground="#8395A2" Margin="0,6,0,18" TextWrapping="Wrap"/>
+<TextBlock Text="选择配套100CN的 DNF.exe；保存后便携包自动准备缺失的启动组件，不覆盖已有组件。" FontSize="10" Foreground="#8395A2" Margin="0,6,0,18" TextWrapping="Wrap"/>
 <TextBlock Text="服务器IP或域名" FontWeight="SemiBold" Margin="0,0,0,10"/>
 <TextBox x:Name="HostBox" AutomationProperties.Name="服务器IP或域名"/>
 <Border Background="#18282A" CornerRadius="7" Padding="12" Margin="0,12,0,22"><TextBlock x:Name="ConnectionStatus" Text="连接资料由维护者随发行包预置，无需玩家导入。" Foreground="#A8B9AD" FontSize="11" TextWrapping="Wrap" LineHeight="18"/></Border>
@@ -18,3 +18,4 @@
 </StackPanel></ScrollViewer>
 <StackPanel Grid.Row="2" Margin="0,14,0,0"><TextBlock x:Name="ErrorText" Foreground="#F1B394" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,10"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="取消" Click="Cancel_Click" Margin="0,0,10,0"/><Button Click="Save_Click" Background="#D5F284" Foreground="#1C291E" Padding="26,10" IsDefault="True"><TextBlock Text="保存设置" Foreground="#1C291E" FontWeight="SemiBold"/></Button></StackPanel></StackPanel>
 </Grid></Window>
+

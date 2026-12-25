@@ -39,7 +39,7 @@ public partial class MainWindow : Window
         bool filesFound = File.Exists(PathPolicy.Resolve(root, settings.GamePath)) && File.Exists(PathPolicy.Resolve(root, settings.HostPath));
         ready = filesFound && ConnectionReady();
         UpdateTitle.Text = ready ? "本地客户端已找到" : filesFound ? "请设置服务器" : "请选择游戏目录";
-        UpdateDetail.Text = ready ? "尚未配置在线更新源，本次沿用现有客户端。" : filesFound ? "设置 → 填写服务器IP；连接资料由维护者预置。" : "设置 → 选择包含“客户端”和“服务端”文件夹的100CN根目录。";
+        UpdateDetail.Text = ready ? "尚未配置在线更新源，本次沿用现有客户端。" : filesFound ? "设置 → 填写服务器IP；连接资料由维护者预置。" : "设置 → 选择配套客户端的 DNF.exe，便携包自动准备缺失的启动组件。";
     }
     bool ConnectionReady()
     {
@@ -119,3 +119,4 @@ public partial class MainWindow : Window
     static string FormatBytes(long b) => b >= 1024L * 1024 * 1024 ? $"{b / (1024.0 * 1024 * 1024):F2} GB" : $"{b / (1024.0 * 1024):F1} MB";
     sealed record Preferences(string Account);
 }
+
