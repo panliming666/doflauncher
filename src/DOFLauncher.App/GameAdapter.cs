@@ -78,6 +78,7 @@ public sealed class GameAdapter(LauncherSettings settings, string root, string? 
             {
                 string? status = line switch
                 {
+                    "CN100_STAGE resources" => "检查图包和音效索引，首次启动会生成缓存",
                     "CN100_STAGE login" => "连接服务器并验证账号",
                     "CN100_STAGE bridge" => "等待游戏组件就绪",
                     "CN100_STAGE forward" => "连接频道转发服务",

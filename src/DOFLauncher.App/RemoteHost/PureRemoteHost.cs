@@ -73,6 +73,15 @@ internal static class PureRemoteHost
             using var gate = File.Open(PathPolicy.Resolve(run, "pure-remote-start.lock", true), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             if (GameAdapter.IsGameRunning(root)) throw new InvalidOperationException("请先退出当前客户端及桥接组件。");
 
+            var version = FileVersionInfo.GetVersionInfo(paths.Game);
+            bool compatible = (version.FileMajorPart, version.FileMinorPart, version.FileBuildPart, version.FilePrivatePart) == (38, 9, 12, 0);
+            await output.WriteLineAsync("CN100_STAGE resources");
+            foreach (string folder in new[] { "ImagePacks2", "SoundPacks" })
+            {
+                var result = ResourceIndex.Prepare(paths.Client, folder, compatible);
+                await output.WriteLineAsync($"CN100_CACHE {folder} {result}");
+            }
+
             // The server may enforce its own policy; this host never compares or fabricates a PVF identity.
             await output.WriteLineAsync("CN100_STAGE login");
             var session = await RemoteLoginClient.LoginAsync(endpoint, account, password, deadline.Token);

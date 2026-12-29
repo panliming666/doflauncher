@@ -3,7 +3,7 @@ namespace DOFLauncher.Core;
 public static class PathPolicy
 {
     static readonly HashSet<string> PrivateNames = new(StringComparer.OrdinalIgnoreCase) {
-        "launcher.settings.json", "connection.json", "remote100.json", "key.txt", "keyboard.xml", "dnf.cfg", "dnf.toml", "account.dat", "accounts.json", "launcher-start.lock", "privatekey.pem", "initial-access.json", ".env"
+        "NpkIndex.etc", "launcher.settings.json", "connection.json", "remote100.json", "key.txt", "keyboard.xml", "dnf.cfg", "dnf.toml", "account.dat", "accounts.json", "launcher-start.lock", "privatekey.pem", "initial-access.json", ".env"
     };
     static readonly HashSet<string> PrivateDirectories = new(StringComparer.OrdinalIgnoreCase) {
         "登录器", ".git", ".ops", ".doflauncher", "screenshots", "screenshot", "capture", "logs", "savedgames", "save", "userdata", "bin", "obj"

@@ -18,6 +18,7 @@ async Task Test(string name, Func<Task> action) { try { await action(); passed++
 static void Assert(bool result, string message = "assertion failed") { if (!result) throw new Exception(message); }
 static async Task Reject(Func<Task> action) { try { await action(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or CryptographicException or ArgumentException) { return; } throw new Exception("Expected rejection"); }
 
+await IndexTests.Run(Test);
 await Test("完整签名清单：只下载变化文件，保留个人配置并同步PVF身份", async () => {
  using var f = new Fixture(); f.Write("客户端/Script.pvf", "old"); f.Write("客户端/keyboard.xml", "personal");
  f.Write("客户端/remote100.json", "{\"host\":\"game.example\",\"port\":18443,\"pvfSha256\":\"old\",\"certificateSha256\":\"keep\"}");
