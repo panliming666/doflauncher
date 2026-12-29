@@ -89,33 +89,82 @@ await Test("缺失PVF仍明确报告客户端不完整", async () => {
  await Reject(() => f.Game.LaunchAsync("fixture-user", "fixture-password", CancellationToken.None));
  Assert(!File.Exists(Path.Combine(f.Root,"客户端","remote100.json")));
 });
-await Test("便携包：选择 DNF.exe 后自动补齐独立目录的启动组件", () => {
- using var package = new Fixture(); using var game = new Fixture();
- WritePortableFixture(package); game.Write("客户端/DNF.exe", "fixture game");
- string selected = DOFLauncher.ConnectionSettingsStore.NormalizeInstallRoot(game.Full("客户端/DNF.exe"), package.Root);
- Assert(selected.Equals(game.Root, StringComparison.OrdinalIgnoreCase));
- var settings = new LauncherSettings { InstallDirectory = selected, ServerHost = "game.example", ServerPreset = new() { Port=18443, CertificateSha256=new string('a', 64), PvfSha256=new string('b', 64) } };
- DOFLauncher.ConnectionSettingsStore.SavePlayerSettings(package.Full("launcher.settings.json"), settings, () => false);
- Assert(!Directory.Exists(game.Full("服务端/100CN典藏启动器")) && game.Read("服务端/单机通信/DnfBridge.exe") == "bundle" && game.Read("服务端/运行库/LICENSE.txt") == "bundle");
- Assert(game.Read("客户端/DNF.exe") == "fixture game");
- game.Write("服务端/100CN典藏启动器/100CN启动器.exe", "existing"); game.Write("服务端/单机通信/DnfBridge.exe", "existing-bridge");
- DOFLauncher.PortableAccess.EnsureInstalled(package.Root, game.Root);
- Assert(game.Read("服务端/100CN典藏启动器/100CN启动器.exe") == "existing" && game.Read("服务端/单机通信/DnfBridge.exe") == "existing-bridge");
+await Test("分离式登录器：多个客户端共用原组件，切换不复制也不改桥接配置", () => {
+ using var package = new Fixture(); using var game = new Fixture(); using var other = new Fixture();
+ WriteBridge(package, "Runtime"); WriteClient(game); WriteClient(other);
+ foreach (var g in new[]{game,other}) {
+  string selected = DOFLauncher.ConnectionSettingsStore.NormalizeInstallRoot(g.Full("客户端/DNF.exe"), package.Root);
+  Assert(selected.Equals(g.Root, StringComparison.OrdinalIgnoreCase));
+  var settings = new LauncherSettings { InstallDirectory = selected, ServerHost = "game.example", ServerPreset = new() { Port=18443, CertificateSha256=new string('a', 64), PvfSha256=new string('b', 64) } };
+  DOFLauncher.ConnectionSettingsStore.SavePlayerSettings(package.Full("launcher.settings.json"), settings, () => false);
+  var paths = new DOFLauncher.RemoteHost.RemoteLaunchPaths(g.Root, package.Root);
+  paths.Validate();
+  Assert(paths.Bridge==package.Full("Runtime/单机通信/DnfBridge.exe") && paths.Client==g.Full("客户端"));
+  Assert(!Directory.Exists(g.Full("服务端")) && !Directory.Exists(g.Full("Runtime")));
+  Assert(g.Read("客户端/DNF.exe") == "fixture" && package.Read("Runtime/单机通信/Config/launcher.json")==BridgeJson());
+ }
  return Task.CompletedTask;
 });
-await Test("便携包：已有接入组件不完整时不覆盖", async () => {
- using var package = new Fixture(); using var game = new Fixture(); WritePortableFixture(package);
- game.Write("服务端/单机通信/DnfBridge.exe", "preserve");
- await Reject(() => Task.Run(() => DOFLauncher.PortableAccess.EnsureInstalled(package.Root, game.Root)));
- Assert(game.Read("服务端/单机通信/DnfBridge.exe") == "preserve" && !File.Exists(game.Full("服务端/运行库/LICENSE.txt")));
+await Test("完整旧版、同级组件、旧便携包都按来源选择", () => {
+ using var game = new Fixture(); using var package = new Fixture();
+ WriteClient(game); WriteBridge(game,"服务端");
+ new DOFLauncher.RemoteHost.RemoteLaunchPaths(game.Root,package.Root).Validate(false);
+ WriteBridge(package,"服务端");
+ Assert(DOFLauncher.PortableAccess.ComponentRoot(package.Root,game.Root)==package.Full("服务端"));
+ WriteBridge(package,".");
+ Assert(DOFLauncher.PortableAccess.ComponentRoot(package.Root,game.Root)==package.Root);
+ var launcher=game.Full("登录器");
+ Assert(DOFLauncher.PortableAccess.ResolveInstallDirectory(".",launcher)==game.Root);
+ Assert(DOFLauncher.PortableAccess.ResolveInstallDirectory(game.Root,package.Root)==game.Root);
+ Assert(PathPolicy.IsProtected("登录器/单机通信/DnfBridge.dll"));
+ return Task.CompletedTask;
+});
+await Test("组件不齐或配置错配时拒绝混用，游戏资源原样保留", async () => {
+ using var package = new Fixture(); using var game = new Fixture();
+ WriteClient(game); WriteBridge(game,"服务端");
+ package.Write("Runtime/单机通信/DnfBridge.exe","partial");
+ await Reject(()=>Task.Run(()=>DOFLauncher.PortableAccess.ValidateBundle(package.Root,game.Root)));
+ WriteBridge(package,"Runtime");
+ foreach(var broken in new[]{BridgeJson().Replace("7001","7100"),BridgeJson().Replace("客户端","其他目录")}) {
+  package.Write("Runtime/单机通信/Config/launcher.json",broken);
+  await Reject(()=>Task.Run(()=>DOFLauncher.PortableAccess.ValidateBundle(package.Root,game.Root)));
+ }
+ Assert(game.Read("服务端/单机通信/DnfBridge.exe")=="bundle" && game.Read("客户端/Script.pvf")=="fixture");
+});
+await Test("启动进度只读本次进程，区分频道和游戏连接，忽略旧日志和相邻 PID", () => {
+ using var game = new Fixture();
+ const string broker="客户端/runtime/remote-broker.log";
+ game.Write(broker,"opened port=20003 owner=42 bridge=7\n");
+ long offset=DOFLauncher.StartupTrace.BrokerLength(game.Root);
+ DateTime start=DateTime.UtcNow;
+ var trace=new DOFLauncher.StartupTrace(game.Root,42,start,offset);
+ game.Write("客户端/runtime/Logs/20000101T0000000000000Z-p42-client.log","INIT>> initRDAR is Finished");
+ Assert(trace.Poll()==DOFLauncher.BootStage.Process);
+ string file="客户端/runtime/Logs/"+start.ToString("yyyyMMdd'T'HHmmssfffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)+"-p42-client.log";
+ game.Write(file,"INIT NPK>> NPK Initial Step1 Finish");
+ Assert(trace.Poll()==DOFLauncher.BootStage.ImageIndex);
+ game.Write(file,"INIT>> AudioManager is Finished");
+ File.AppendAllText(game.Full(broker),"opened port=20003 owner=420 bridge=8\n");
+ Assert(trace.Poll()==DOFLauncher.BootStage.Interface);
+ File.AppendAllText(game.Full(broker),"opened port=7001 owner=42 bridge=8\n");
+ Assert(trace.Poll()==DOFLauncher.BootStage.Connected);
+ File.AppendAllText(game.Full(broker),"opened port=20003 owner=42 bridge=8\n");
+ Assert(trace.Poll()==DOFLauncher.BootStage.Game);
+ return Task.CompletedTask;
 });
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed = failed.Count, failures = failed })); Environment.ExitCode = failed.Count == 0 ? 0 : 1;
 
-static void WritePortableFixture(Fixture package)
+static void WriteClient(Fixture game)
 {
- // The pure package deliberately contains no legacy host or MOD runtime.
- foreach (string file in new[] { "DnfBridge.exe", "DnfBridge.dll", "DnfBridge.deps.json", "DnfBridge.runtimeconfig.json", "coreclr.dll", "Config/launcher.json" }) package.Write("服务端/单机通信/"+file, "bundle");
- package.Write("服务端/运行库/LICENSE.txt", "bundle"); package.Write("服务端/运行库/ThirdPartyNotices.txt", "bundle");
+ foreach(string file in new[] { "DNF.exe", "Script.pvf", "100Plugins/us100_client.dll", "100Plugins/100CN.dll", "100Plugins/100CNPlugins.dll" })
+  game.Write("客户端/"+file,"fixture");
+}
+static string BridgeJson() => """{"mode":"online","clientDirectory":"../../客户端","serverAddress":"127.0.0.1:7001","server":{"host":"127.0.0.1","port":7001}}""";
+static void WriteBridge(Fixture package, string prefix)
+{
+ foreach (string file in new[] { "DnfBridge.exe", "DnfBridge.dll", "DnfBridge.deps.json", "DnfBridge.runtimeconfig.json", "coreclr.dll" })
+  package.Write(prefix+"/单机通信/"+file,"bundle");
+ package.Write(prefix+"/单机通信/Config/launcher.json",BridgeJson());
 }
 
 sealed class SyncProgress(Action<UpdateProgress> action) : IProgress<UpdateProgress> { public void Report(UpdateProgress p) => action(p); }

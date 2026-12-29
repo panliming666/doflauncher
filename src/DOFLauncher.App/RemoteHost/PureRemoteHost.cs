@@ -2,66 +2,33 @@ using System.Diagnostics;
 using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using CN100.Transport;
 using DOFLauncher.Core;
 
 namespace DOFLauncher.RemoteHost;
 
-// Remote-only path. It does not initialize the original single-player runtime, repair
-// resources, load a MOD manifest, or write Script.pvf. Only the paired bridge is launched.
-internal sealed class RemoteLaunchPaths
-{
-    internal string Root { get; }
-    internal string Client { get; }
-    internal string BridgeDirectory { get; }
-    internal string Bridge { get; }
-    internal string Game { get; }
-    internal string Endpoint { get; }
-
-    internal RemoteLaunchPaths(string root)
-    {
-        Root = Path.GetFullPath(root);
-        Client = PathPolicy.Resolve(Root, "客户端", true);
-        BridgeDirectory = PathPolicy.Resolve(Root, "服务端/单机通信", true);
-        Bridge = PathPolicy.Resolve(Root, "服务端/单机通信/DnfBridge.exe", true);
-        Game = PathPolicy.Resolve(Root, "客户端/DNF.exe", true);
-        Endpoint = PathPolicy.Resolve(Root, "客户端/remote100.json", true);
-    }
-
-    internal static void RequireRegularFile(string path)
-    {
-        if (!File.Exists(path)) throw new FileNotFoundException("缺少运行文件：" + Path.GetFileName(path));
-        for (string? current = Path.GetFullPath(path); current != null; current = Path.GetDirectoryName(current))
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException("运行文件路径存在链接，请选择实际目录。");
-    }
-
-    internal void Validate()
-    {
-        string config = Path.Combine(BridgeDirectory, "Config", "launcher.json");
-        foreach (string path in new[] { Game, Endpoint, Bridge, Path.ChangeExtension(Bridge, ".dll"),
-            Path.Combine(BridgeDirectory, "DnfBridge.deps.json"), Path.Combine(BridgeDirectory, "DnfBridge.runtimeconfig.json"),
-            config, Path.Combine(Client, "Script.pvf"), Path.Combine(Client, "100Plugins", "us100_client.dll") }) RequireRegularFile(path);
-        var node = JsonNode.Parse(File.ReadAllText(config));
-        if (node?["mode"]?.GetValue<string>() != "online" ||
-            node["clientDirectory"]?.GetValue<string>() != Path.GetRelativePath(BridgeDirectory, Client) ||
-            node["serverAddress"]?.GetValue<string>() != "127.0.0.1:7001" ||
-            node["server"]?["host"]?.GetValue<string>() != "127.0.0.1" || node["server"]?["port"]?.GetValue<int>() != 7001)
-            throw new InvalidDataException("DnfBridge 配置未指向配套客户端与本机连接转发端口。");
-    }
-}
-
 internal static class PureRemoteHost
 {
-    internal static async Task<int> CheckClientAsync(string root)
+    internal static async Task<int> CheckClientAsync(string root, bool pingBridge)
     {
         using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
         try {
             var paths = new RemoteLaunchPaths(root);
             paths.Validate();
             _ = ConnectionSettingsStore.ParseConnection(File.ReadAllBytes(paths.Endpoint));
-            await output.WriteLineAsync("CN100_CHECK " + JsonSerializer.Serialize(new { ok = true, message = "远程客户端与桥接组件路径有效（只读检查）。" }));
+            long? readyMs = null;
+            if (pingBridge)
+            {
+                if (GameAdapter.IsGameRunning(root)) throw new InvalidOperationException("请退出正在运行的测试客户端再进行桥接自检。");
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var timer = Stopwatch.StartNew();
+                using var bridge = new LocalGameBridge(paths.Bridge, paths.BridgeDirectory, paths.Client);
+                await bridge.ReadyAsync(timeout.Token);
+                readyMs = timer.ElapsedMilliseconds;
+            }
+            await output.WriteLineAsync("CN100_CHECK " + JsonSerializer.Serialize(new {
+                ok = true, source = paths.UsesBundledBridge ? "launcher" : "legacy", readyMs,
+                message = pingBridge ? "本机组件就绪检查通过，未发起登录。" : "远程客户端与桥接组件路径有效（只读检查）。" }));
             return 0;
         } catch (Exception ex) {
             await output.WriteLineAsync("CN100_CHECK " + JsonSerializer.Serialize(new { ok = false, message = ex.Message }));
@@ -83,7 +50,7 @@ internal static class PureRemoteHost
     {
         bool announced = false;
         using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
-        async Task Report(bool ok, string message) => await output.WriteLineAsync("CN100_RESULT " + JsonSerializer.Serialize(new { ok, message }));
+        async Task Report(bool ok, string message, int pid = 0) => await output.WriteLineAsync("CN100_RESULT " + JsonSerializer.Serialize(new { ok, message, pid }));
         try
         {
             using var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true));
@@ -101,20 +68,25 @@ internal static class PureRemoteHost
             paths.Validate();
             var endpoint = ConnectionSettingsStore.ParseConnection(File.ReadAllBytes(paths.Endpoint));
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            string run = PathPolicy.Resolve(paths.Root, "服务端", true);
+            string run = PathPolicy.Resolve(paths.Root, ".doflauncher", true);
+            Directory.CreateDirectory(run);
             using var gate = File.Open(PathPolicy.Resolve(run, "pure-remote-start.lock", true), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             if (GameAdapter.IsGameRunning(root)) throw new InvalidOperationException("请先退出当前客户端及桥接组件。");
 
             // The server may enforce its own policy; this host never compares or fabricates a PVF identity.
+            await output.WriteLineAsync("CN100_STAGE login");
             var session = await RemoteLoginClient.LoginAsync(endpoint, account, password, deadline.Token);
             try
             {
+                await output.WriteLineAsync("CN100_STAGE bridge");
                 using var bridge = new LocalGameBridge(paths.Bridge, paths.BridgeDirectory, paths.Client);
                 await bridge.ReadyAsync(deadline.Token);
+                await output.WriteLineAsync("CN100_STAGE forward");
                 await using var broker = await RemoteBrokerClient.RegisterAsync(paths.Client, endpoint, session, bridge.ProcessId, paths.Game, deadline.Token);
+                await output.WriteLineAsync("CN100_STAGE client");
                 if (!await bridge.LaunchAsync(account, paths.Client, deadline.Token)) throw new IOException("本机组件未接受游戏启动请求。");
                 using var game = await WaitForGameAsync(bridge, paths.Game, deadline.Token);
-                await Report(true, "游戏进程已启动，正在加载客户端资源并连接服务器。");
+                await Report(true, "游戏进程已启动，正在加载客户端资源并连接服务器。",game.Id);
                 announced = true;
                 gate.Dispose();
                 await game.WaitForExitAsync();
@@ -129,7 +101,7 @@ internal static class PureRemoteHost
         }
         catch (Exception ex)
         {
-            if (!announced) await Report(false, ex is IOException or InvalidDataException or InvalidOperationException or AuthenticationException
+            if (!announced) await Report(false, ex is IOException or InvalidDataException or InvalidOperationException or AuthenticationException or UnauthorizedAccessException
                 ? ex.Message : ex is OperationCanceledException ? "远程启动超时，请检查服务器与客户端。" : "远程启动未完成，请检查本机桥接组件。");
             return 1;
         }

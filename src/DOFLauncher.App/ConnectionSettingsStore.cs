@@ -66,7 +66,7 @@ public static class ConnectionSettingsStore
 
     public static string NormalizeInstallRoot(string directory, string baseDirectory)
     {
-        string root = Path.GetFullPath(directory, baseDirectory);
+        string root = PortableAccess.ResolveInstallDirectory(directory, baseDirectory);
         if (File.Exists(root))
         {
             if (!Path.GetFileName(root).Equals("DNF.exe", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("请选择配套客户端的 DNF.exe。");
@@ -119,7 +119,7 @@ public static class ConnectionSettingsStore
         string internalDirectory = PathPolicy.Resolve(root, ".doflauncher", true); Directory.CreateDirectory(internalDirectory);
         using var lease = new FileStream(PathPolicy.Resolve(root, ".doflauncher/update.lock", true), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         if (File.Exists(PathPolicy.Resolve(root, ".doflauncher/transaction.json", true))) throw new InvalidOperationException("请先修复上次未完成的更新，再更改设置。");
-        PortableAccess.EnsureInstalled(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!, root);
+        PortableAccess.ValidateBundle(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!, root);
         string path = PathPolicy.Resolve(root, settings.EndpointPath, true);
         byte[]? before = File.Exists(path) ? File.ReadAllBytes(path) : null;
         bool written = false;
@@ -129,7 +129,9 @@ public static class ConnectionSettingsStore
             {
                 WriteEndpoint(root, settings, endpoint); written = true;
             }
-            JsonFiles.Write(settingsFile, settings);
+            string baseDir = Path.GetDirectoryName(Path.GetFullPath(settingsFile))!;
+            JsonFiles.Write(settingsFile, PortableAccess.IsAdjacent(baseDir, root)
+                ? settings with { InstallDirectory = ".." } : settings);
         }
         catch
         {

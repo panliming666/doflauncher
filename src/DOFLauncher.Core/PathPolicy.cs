@@ -6,7 +6,7 @@ public static class PathPolicy
         "launcher.settings.json", "connection.json", "remote100.json", "key.txt", "keyboard.xml", "dnf.cfg", "dnf.toml", "account.dat", "accounts.json", "launcher-start.lock", "privatekey.pem", "initial-access.json", ".env"
     };
     static readonly HashSet<string> PrivateDirectories = new(StringComparer.OrdinalIgnoreCase) {
-        ".git", ".ops", ".doflauncher", "screenshots", "screenshot", "capture", "logs", "savedgames", "save", "userdata", "bin", "obj"
+        "登录器", ".git", ".ops", ".doflauncher", "screenshots", "screenshot", "capture", "logs", "savedgames", "save", "userdata", "bin", "obj"
     };
     public static string Normalize(string path)
     {

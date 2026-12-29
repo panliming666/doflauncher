@@ -4,7 +4,7 @@
 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,0"><StackPanel>
 <TextBlock Text="游戏客户端 (DNF.exe)" FontWeight="SemiBold" Margin="0,9,0,8"/>
 <DockPanel><Button DockPanel.Dock="Right" Content="浏览…" Background="#273A42" Margin="9,0,0,0" Click="Browse_Click"/><TextBox x:Name="DirectoryBox" AutomationProperties.Name="客户端目录" LostFocus="Directory_LostFocus"/></DockPanel>
-<TextBlock Text="选择配套100CN的 DNF.exe；保存后便携包自动准备缺失的启动组件，不覆盖已有组件。" FontSize="10" Foreground="#8395A2" Margin="0,6,0,18" TextWrapping="Wrap"/>
+<TextBlock Text="登录器和游戏可放在不同磁盘。选择客户端内的 DNF.exe，组件由登录器直接加载。" FontSize="10" Foreground="#8395A2" Margin="0,6,0,18" TextWrapping="Wrap"/>
 <TextBlock Text="服务器IP或域名" FontWeight="SemiBold" Margin="0,0,0,10"/>
 <TextBox x:Name="HostBox" AutomationProperties.Name="服务器IP或域名"/>
 <Border Background="#18282A" CornerRadius="7" Padding="12" Margin="0,12,0,22"><TextBlock x:Name="ConnectionStatus" Text="连接资料由维护者随发行包预置，无需玩家导入。" Foreground="#A8B9AD" FontSize="11" TextWrapping="Wrap" LineHeight="18"/></Border>

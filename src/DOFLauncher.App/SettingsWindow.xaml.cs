@@ -76,7 +76,7 @@ public partial class SettingsWindow : Window
         {
             string root = ConnectionSettingsStore.NormalizeInstallRoot(DirectoryBox.Text.Trim(), AppContext.BaseDirectory);
             var next = original with { InstallDirectory = root, ServerHost = HostBox.Text.Trim(), ManifestUrl = UpdateUrlBox.Text.Trim(), UpdatePublicKeyPem = keyPem, DevelopmentLoopbackHttp = false };
-            ErrorText.Text = "正在校验配置并准备缺失的接入组件…";
+            ErrorText.Text = "正在检查客户端和本机组件…";
             IsEnabled = false;
             Result = await Task.Run(() => ConnectionSettingsStore.SavePlayerSettings(settingsFile, next, () => GameAdapter.IsGameRunning(root)));
             DialogResult = true;

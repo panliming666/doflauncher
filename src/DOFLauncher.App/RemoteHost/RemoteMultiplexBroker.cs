@@ -58,44 +58,49 @@ internal static class RemoteBrokerClient
             catch (IOException) { await Task.Delay(100, deadline.Token); }
         }
         using (gate) {
-            bool started = false;
-            while (true) {
-                deadline.Token.ThrowIfCancellationRequested();
-                var channel = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
-                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                try { await channel.ConnectAsync(300, deadline.Token); }
-                catch (Exception ex) when (ex is TimeoutException or IOException) {
-                    channel.Dispose();
-                    if (!started) { StartBroker(clientDirectory); started = true; }
-                    await Task.Delay(100, deadline.Token);
-                    continue;
+            Process? started = null;
+            try {
+                while (true) {
+                    deadline.Token.ThrowIfCancellationRequested();
+                    var channel = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
+                        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    try { await channel.ConnectAsync(started == null ? 60 : 300, deadline.Token); }
+                    catch (Exception ex) when (ex is TimeoutException or IOException) {
+                        channel.Dispose();
+                        if (started is { HasExited: true })
+                            throw new IOException("频道转发进程已退出，请检查其他版本的游戏是否正在使用本机频道端口。");
+                        started ??= StartBroker(clientDirectory);
+                        await Task.Delay(100, deadline.Token);
+                        continue;
+                    }
+                    catch { channel.Dispose(); throw; }
+                    try {
+                        if (!RemoteProcessIdentity.GetNamedPipeServerProcessId(channel.SafePipeHandle, out int serverPid))
+                            throw new IOException("无法核对多开转发组件。");
+                        using var server = RemoteProcessIdentity.Open(serverPid, Environment.ProcessPath!);
+                        if (!server.Alive) throw new IOException("多开转发组件已退出。");
+                        await RemoteProtocol.WriteAsync(channel, new RemoteBrokerRequest {
+                            Action = "register", Ticket = session.Ticket, Endpoint = endpoint,
+                            BridgePid = bridgePid, GamePath = Path.GetFullPath(gamePath), Ports = session.Ports
+                        }, deadline.Token);
+                        var reply = await RemoteProtocol.ReadAsync<RemoteBrokerReply>(channel, deadline.Token);
+                        if (!reply.Ok) throw new IOException(reply.Message);
+                        return new RemoteBrokerLease(channel);
+                    }
+                    catch { channel.Dispose(); throw; }
                 }
-                try {
-                    if (!RemoteProcessIdentity.GetNamedPipeServerProcessId(channel.SafePipeHandle, out int serverPid))
-                        throw new IOException("无法核对多开转发组件。");
-                    using var server = RemoteProcessIdentity.Open(serverPid, Environment.ProcessPath!);
-                    if (!server.Alive) throw new IOException("多开转发组件已退出。");
-                    await RemoteProtocol.WriteAsync(channel, new RemoteBrokerRequest {
-                        Action = "register", Ticket = session.Ticket, Endpoint = endpoint,
-                        BridgePid = bridgePid, GamePath = Path.GetFullPath(gamePath), Ports = session.Ports
-                    }, deadline.Token);
-                    var reply = await RemoteProtocol.ReadAsync<RemoteBrokerReply>(channel, deadline.Token);
-                    if (!reply.Ok) throw new IOException(reply.Message);
-                    return new RemoteBrokerLease(channel);
-                }
-                catch { channel.Dispose(); throw; }
-            }
+            } finally { started?.Dispose(); }
         }
     }
 
-    private static void StartBroker(string clientDirectory)
+    private static Process StartBroker(string clientDirectory)
     {
         var info = new ProcessStartInfo(Environment.ProcessPath!) {
             UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
             WorkingDirectory = AppContext.BaseDirectory,
             ArgumentList = { "--remote-forwarder-broker", clientDirectory }
         };
-        using var process = Process.Start(info) ?? throw new IOException("无法启动 100 多开转发组件。");
+        return Process.Start(info) ?? throw new IOException("无法启动 100 多开转发组件。");
     }
 }
 
@@ -167,6 +172,7 @@ internal static class RemoteMultiplexBroker
             var accepting = new List<Task>();
             var active = new ConcurrentDictionary<long, Task>();
             long next = 0, idleSince = Environment.TickCount64;
+            int hasRegistered = 0;
             int connections = 0;
             void Track(Task task)
             {
@@ -178,7 +184,7 @@ internal static class RemoteMultiplexBroker
             void Log(string message)
             {
                 try { lock (active) File.AppendAllText(Path.Combine(client, "runtime", "remote-broker.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}"); }
-                catch (IOException) { }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
             async Task HandlePipe(NamedPipeServerStream pipe)
             {
@@ -204,6 +210,7 @@ internal static class RemoteMultiplexBroker
                     finally { host?.Dispose(); bridge?.Dispose(); }
                     if (!sessions.TryAdd(session.Ticket, session)) throw new InvalidDataException("该多开会话已经登记。");
                     Interlocked.Exchange(ref idleSince, Environment.TickCount64);
+                    Volatile.Write(ref hasRegistered, 1);
                     Log($"registered host={hostPid} bridge={session.Bridge.Id}");
                     await RemoteProtocol.WriteAsync(pipe, new RemoteBrokerReply { Ok = true }, registration.Token);
                     var message = await RemoteProtocol.ReadAsync<RemoteBrokerRequest>(pipe, stop.Token);
@@ -284,7 +291,7 @@ internal static class RemoteMultiplexBroker
                 while (!stop.IsCancellationRequested) {
                     await Task.Delay(1000, stop.Token);
                     if (!sessions.IsEmpty || Volatile.Read(ref connections) != 0) Interlocked.Exchange(ref idleSince, Environment.TickCount64);
-                    else if (Environment.TickCount64 - Interlocked.Read(ref idleSince) >= 15000) { stop.Cancel(); return; }
+                    else if (active.IsEmpty && Environment.TickCount64 - Interlocked.Read(ref idleSince) >= (Volatile.Read(ref hasRegistered) == 0 ? 15000 : 3000)) { stop.Cancel(); return; }
                     foreach (var session in sessions.Values)
                         if (!session.Host.Alive || !session.Bridge.Alive) session.Stop.Cancel();
                 }

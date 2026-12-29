@@ -8,7 +8,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (e.Args is ["--pure-remote-stdio", "--root", _] || e.Args is ["--remote-forwarder-broker", _] || e.Args is ["--check-remote-client", _])
+        if (e.Args is ["--pure-remote-stdio", "--root", _] || e.Args is ["--remote-forwarder-broker", _] || e.Args is ["--check-remote-client" or "--check-bridge", _])
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             var args = e.Args;
@@ -17,7 +17,7 @@ public partial class App : Application
                 try {
                     result = await Task.Run(() => args[0] switch {
                         "--pure-remote-stdio" => RemoteHost.PureRemoteHost.RunAsync(args[2]),
-                        "--check-remote-client" => RemoteHost.PureRemoteHost.CheckClientAsync(args[1]),
+                        "--check-remote-client" or "--check-bridge" => RemoteHost.PureRemoteHost.CheckClientAsync(args[1], args[0] == "--check-bridge"),
                         _ => RemoteHost.PureRemoteHost.RunBrokerAsync(args[1])
                     });
                 } catch { /* child-mode failure; no UI or credentials in logs */ }

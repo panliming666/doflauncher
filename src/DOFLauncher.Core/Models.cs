@@ -25,7 +25,7 @@ public sealed record LauncherSettings
     public string ManifestUrl { get; init; } = "";
     public string UpdatePublicKeyPem { get; init; } = "";
     public string CommunityUrl { get; init; } = "";
-    public string HostPath { get; init; } = "服务端/100CN典藏启动器/100CN启动器.exe";
+    public string HostPath { get; init; } = ""; // Legacy configuration only.
     public string GamePath { get; init; } = "客户端/DNF.exe";
     public string PvfPath { get; init; } = "客户端/Script.pvf";
     public string EndpointPath { get; init; } = "客户端/remote100.json";

@@ -2,64 +2,43 @@ using DOFLauncher.Core;
 
 namespace DOFLauncher;
 
-// The pure login path needs only the existing client bridge and its runtime.
-// Materialize complete, missing component directories beside the chosen client;
-// never replace an existing installation or create filesystem links.
+// Resolve once per process from its own installation. No copying, probing
+// arbitrary executables, or mixing a partial bundle with another version.
 public static class PortableAccess
 {
-    static readonly (string Directory, string[] Required)[] Components =
-    [
-        ("单机通信", ["DnfBridge.exe", "DnfBridge.dll", "DnfBridge.deps.json", "DnfBridge.runtimeconfig.json", "coreclr.dll", "Config/launcher.json"]),
-        ("运行库", ["LICENSE.txt", "ThirdPartyNotices.txt"])
-    ];
-
-    public static void EnsureInstalled(string packageRoot, string clientRoot)
+    public static string? BundledRoot(string packageRoot)
     {
-        packageRoot = Path.GetFullPath(packageRoot); clientRoot = Path.GetFullPath(clientRoot);
-        if (packageRoot.TrimEnd(Path.DirectorySeparatorChar).Equals(clientRoot.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)) return;
-        string bundled = PathPolicy.Resolve(packageRoot, "服务端", true);
-        if (!Directory.Exists(bundled)) return; // Generic release: existing installation required as before.
-        string destination = PathPolicy.Resolve(clientRoot, "服务端", true);
-        foreach (var component in Components)
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(packageRoot));
+        foreach (string relative in new[] { "单机通信", "Runtime/单机通信", "服务端/单机通信" })
         {
-            string source = PathPolicy.Resolve(bundled, component.Directory, true);
-            Validate(source, component.Required, "登录器包缺少接入组件");
-            string target = PathPolicy.Resolve(destination, component.Directory, true);
-            if (Directory.Exists(target)) Validate(target, component.Required, "已有接入组件不完整；为避免覆盖现有文件，请先备份或修复");
-            else if (File.Exists(target)) throw new IOException("接入组件目录被同名文件占用：" + target);
+            string bridge = PathPolicy.Resolve(root, relative, true);
+            string parent = Path.GetDirectoryName(bridge)!;
+            string runtime = PathPolicy.Resolve(parent, "运行库", true);
+            if (Directory.Exists(bridge) || File.Exists(bridge) || Directory.Exists(runtime) || File.Exists(runtime)) return parent;
         }
-        Directory.CreateDirectory(destination);
-        foreach (var component in Components)
-        {
-            string target = PathPolicy.Resolve(destination, component.Directory, true);
-            if (Directory.Exists(target)) continue;
-            string temp = Path.Combine(destination, ".doflauncher-access-" + Guid.NewGuid().ToString("N"));
-            try
-            {
-                CopyTree(PathPolicy.Resolve(bundled, component.Directory, true), temp);
-                Validate(temp, component.Required, "接入组件复制不完整");
-                Directory.Move(temp, target); // atomic rename; fails instead of overwriting if target appeared
-            }
-            finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
-        }
+        return null;
     }
 
-    static void Validate(string root, IEnumerable<string> required, string message)
+    public static string ComponentRoot(string packageRoot, string clientRoot) =>
+        BundledRoot(packageRoot) ?? PathPolicy.Resolve(clientRoot, "服务端", true);
+
+    public static string ResolveInstallDirectory(string directory, string baseDirectory)
     {
-        if (!Directory.Exists(root)) throw new DirectoryNotFoundException(message + "：" + root);
-        foreach (string name in required)
-            if (!File.Exists(PathPolicy.Resolve(root, name, true))) throw new FileNotFoundException(message + "：" + name);
+        string root = Path.GetFullPath(directory, baseDirectory);
+        if (directory != "." || File.Exists(Path.Combine(root,"客户端","DNF.exe"))) return root;
+        var parent = Directory.GetParent(Path.TrimEndingDirectorySeparator(root));
+        if (parent != null && File.Exists(PathPolicy.Resolve(parent.FullName,"客户端/DNF.exe",true)))
+            return parent.FullName;
+        return root;
     }
 
-    static void CopyTree(string source, string target)
+    public static bool IsAdjacent(string packageRoot, string clientRoot) =>
+        string.Equals(Directory.GetParent(Path.TrimEndingDirectorySeparator(Path.GetFullPath(packageRoot)))?.FullName,
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(clientRoot)), StringComparison.OrdinalIgnoreCase);
+
+    public static void ValidateBundle(string packageRoot, string root)
     {
-        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("接入组件中存在目录链接，拒绝复制。");
-        Directory.CreateDirectory(target);
-        foreach (string file in Directory.EnumerateFiles(source))
-        {
-            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("接入组件中存在文件链接，拒绝复制。");
-            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), false);
-        }
-        foreach (string directory in Directory.EnumerateDirectories(source)) CopyTree(directory, Path.Combine(target, Path.GetFileName(directory)));
+        if (BundledRoot(packageRoot) != null)
+            new RemoteHost.RemoteLaunchPaths(root, packageRoot).Validate(requireEndpoint:false);
     }
 }
