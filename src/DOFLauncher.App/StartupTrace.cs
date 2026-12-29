@@ -6,7 +6,7 @@ namespace DOFLauncher;
 
 // Diagnostic only. Never use trace data to authorize a connection or decide
 // whether to kill/restart anything. Do not copy player or packet log content.
-internal enum BootStage { Process, Images, ImageIndex, Script, Sound, Interface, Channel, Connected, Game }
+internal enum BootStage { Process, Images, ImageIndex, Script, Sound, Interface, Channel, Connected, PreparingGame, Game }
 
 internal sealed class StartupTrace(string root, int pid, DateTime startedUtc, long brokerOffset)
 {
@@ -37,7 +37,7 @@ internal sealed class StartupTrace(string root, int pid, DateTime startedUtc, lo
         void Advance(BootStage next) { if (next > stage) stage = next; }
         try
         {
-            if (stage < BootStage.Channel)
+            if (stage < BootStage.PreparingGame)
             {
                 if (clientLog == null)
                 {
@@ -61,6 +61,7 @@ internal sealed class StartupTrace(string root, int pid, DateTime startedUtc, lo
                     if (log.Contains("INIT>> RDAR System is Finished")) Advance(BootStage.Sound);
                     if (log.Contains("INIT>> AudioManager is Finished")) Advance(BootStage.Interface);
                     if (log.Contains("INIT>> initRDAR is Finished")) Advance(BootStage.Channel);
+                    if (log.Contains("CHANNEL INFORM>>>> try connect normal channel")) Advance(BootStage.PreparingGame);
                 }
             }
         }

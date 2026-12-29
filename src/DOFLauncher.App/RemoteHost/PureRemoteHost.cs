@@ -89,9 +89,10 @@ internal static class PureRemoteHost
             {
                 await output.WriteLineAsync("CN100_STAGE bridge");
                 using var bridge = new LocalGameBridge(paths.Bridge, paths.BridgeDirectory, paths.Client);
-                await bridge.ReadyAsync(deadline.Token);
-                await output.WriteLineAsync("CN100_STAGE forward");
-                await using var broker = await RemoteBrokerClient.RegisterAsync(paths.Client, endpoint, session, bridge.ProcessId, paths.Game, deadline.Token);
+                int bridgePid = bridge.ProcessId;
+                await using var broker = await LaunchPreparation.ReadyAsync(bridge.ReadyAsync,
+                    ct => RemoteBrokerClient.RegisterAsync(paths.Client, endpoint, session, bridgePid, paths.Game, ct),
+                    deadline.Token);
                 await output.WriteLineAsync("CN100_STAGE client");
                 if (!await bridge.LaunchAsync(account, paths.Client, deadline.Token)) throw new IOException("本机组件未接受游戏启动请求。");
                 using var game = await WaitForGameAsync(bridge, paths.Game, deadline.Token);

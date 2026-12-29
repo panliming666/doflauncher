@@ -162,7 +162,7 @@ public partial class MainWindow : Window
         // closed launcher simply ends the display, leaving the connection alone.
         var trace = new StartupTrace(folder, pid, start, offset);
         string[] labels = ["正在初始化游戏", "读取图像资源", "初始化图像包第二阶段", "加载游戏脚本",
-            "加载音效与音乐", "初始化游戏界面", "等待频道连接", "已连接频道", "已连接游戏服务"];
+            "加载音效与音乐", "初始化游戏界面", "正在获取频道列表", "已连接频道", "客户端正在准备进入游戏", "已连接游戏服务"];
         try
         {
             using var gameProcess = Process.GetProcessById(pid);

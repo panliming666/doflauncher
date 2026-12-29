@@ -19,6 +19,7 @@ static void Assert(bool result, string message = "assertion failed") { if (!resu
 static async Task Reject(Func<Task> action) { try { await action(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or CryptographicException or ArgumentException) { return; } throw new Exception("Expected rejection"); }
 
 await IndexTests.Run(Test);
+await PreparationTests.Run(Test);
 await Test("完整签名清单：只下载变化文件，保留个人配置并同步PVF身份", async () => {
  using var f = new Fixture(); f.Write("客户端/Script.pvf", "old"); f.Write("客户端/keyboard.xml", "personal");
  f.Write("客户端/remote100.json", "{\"host\":\"game.example\",\"port\":18443,\"pvfSha256\":\"old\",\"certificateSha256\":\"keep\"}");
@@ -149,6 +150,8 @@ await Test("启动进度只读本次进程，区分频道和游戏连接，忽�
  Assert(trace.Poll()==DOFLauncher.BootStage.Interface);
  File.AppendAllText(game.Full(broker),"opened port=7001 owner=42 bridge=8\n");
  Assert(trace.Poll()==DOFLauncher.BootStage.Connected);
+ game.Write(file,"CHANNEL INFORM>>>> try connect normal channel");
+ Assert(trace.Poll()==DOFLauncher.BootStage.PreparingGame);
  File.AppendAllText(game.Full(broker),"opened port=20003 owner=42 bridge=8\n");
  Assert(trace.Poll()==DOFLauncher.BootStage.Game);
  return Task.CompletedTask;

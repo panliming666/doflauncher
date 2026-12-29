@@ -69,8 +69,9 @@ internal static class RemoteBrokerClient
                         channel.Dispose();
                         if (started is { HasExited: true })
                             throw new IOException("频道转发进程已退出，请检查其他版本的游戏是否正在使用本机频道端口。");
-                        started ??= StartBroker(clientDirectory);
-                        await Task.Delay(100, deadline.Token);
+                        // The first ConnectAsync after start can wait directly on the pipe.
+                        if (started == null) started = StartBroker(clientDirectory);
+                        else await Task.Delay(30, deadline.Token);
                         continue;
                     }
                     catch { channel.Dispose(); throw; }
@@ -138,6 +139,7 @@ internal static class RemoteMultiplexBroker
         internal readonly string GamePath = gamePath;
         internal readonly HashSet<int> Ports = ports.ToHashSet();
         internal readonly CancellationTokenSource Stop = new();
+        internal readonly OneShotConnection<RemoteTlsConnection> Next = new();
         internal bool Owns(int pid)
         {
             if (!Host.Alive || !Bridge.Alive || Stop.IsCancellationRequested) return false;
@@ -183,7 +185,7 @@ internal static class RemoteMultiplexBroker
             }
             void Log(string message)
             {
-                try { lock (active) File.AppendAllText(Path.Combine(client, "runtime", "remote-broker.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}"); }
+                try { lock (active) File.AppendAllText(Path.Combine(client, "runtime", "remote-broker.log"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}{Environment.NewLine}"); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
             async Task HandlePipe(NamedPipeServerStream pipe)
@@ -252,6 +254,7 @@ internal static class RemoteMultiplexBroker
             }
             async Task Forward(TcpClient socket, int port)
             {
+                var timing = Stopwatch.StartNew();
                 using (socket) try {
                     socket.NoDelay = true;
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
@@ -268,11 +271,22 @@ internal static class RemoteMultiplexBroker
                     if (session == null || !session.Ports.Contains(port) || RemoteProcessIdentity.SocketOwner(socket) != owner) { Log($"refused port={port} owner={owner}"); return; }
                     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop.Token, session.Stop.Token);
                     using var setup = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, lifetime.Token);
-                    using var remote = await RemoteTlsConnection.ConnectAsync(session.Endpoint, setup.Token);
+                    long routingMs = timing.ElapsedMilliseconds;
+                    // No application request until the actual process and port have both been verified.
+                    var prepared = port == 7001 ? null : session.Next.Take();
+                    if (prepared != null && !prepared.IsOpen) { prepared.Dispose(); prepared = null; }
+                    using var remote = prepared ?? await RemoteTlsConnection.ConnectAsync(session.Endpoint, setup.Token);
+                    long connectedMs = timing.ElapsedMilliseconds;
                     await RemoteProtocol.WriteAsync(remote.Stream, new RemoteRequest { Action = "open", Ticket = session.Ticket, Port = port }, setup.Token);
                     var reply = await RemoteProtocol.ReadAsync<RemoteReply>(remote.Stream, setup.Token);
                     if (!reply.Ok) { Log($"server refused port={port} owner={owner}"); return; }
-                    Log($"opened port={port} owner={owner} bridge={session.Bridge.Id}");
+                    long totalMs = timing.ElapsedMilliseconds;
+                    Log($"opened port={port} owner={owner} bridge={session.Bridge.Id} routeMs={routingMs} tlsMs={connectedMs-routingMs} openMs={totalMs-connectedMs} totalMs={totalMs} warm={prepared != null}");
+                    // The first real channel connection is normally followed by one game connection.
+                    // Only prepare TLS to the same verified gateway. No ticket or game traffic here.
+                    if (port == 7001 && !File.Exists(Path.Combine(client, "DOFLauncher.preconnect.off")))
+                        Track(session.Next.PrepareAsync(ct => RemoteTlsConnection.ConnectAsync(session.Endpoint, ct),
+                            TimeSpan.FromSeconds(4), session.Stop.Token));
                     await RemoteProtocol.CopyDuplexAsync(socket.GetStream(), remote.Stream, lifetime.Token);
                 }
                 catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or

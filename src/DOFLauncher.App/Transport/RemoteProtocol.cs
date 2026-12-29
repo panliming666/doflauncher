@@ -111,6 +111,14 @@ public sealed class RemoteTlsConnection : IDisposable
 {
     private readonly TcpClient tcp;
     public SslStream Stream { get; }
+    internal bool IsOpen
+    {
+        get
+        {
+            try { return tcp.Connected && !(tcp.Client.Poll(0, SelectMode.SelectRead) && tcp.Available == 0); }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { return false; }
+        }
+    }
     private RemoteTlsConnection(TcpClient client, SslStream stream) { tcp = client; Stream = stream; }
 
     public static async Task<RemoteTlsConnection> ConnectAsync(RemoteEndpoint endpoint, CancellationToken ct)
