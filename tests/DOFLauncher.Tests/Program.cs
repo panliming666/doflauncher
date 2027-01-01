@@ -18,6 +18,7 @@ async Task Test(string name, Func<Task> action) { try { await action(); passed++
 static void Assert(bool result, string message = "assertion failed") { if (!result) throw new Exception(message); }
 static async Task Reject(Func<Task> action) { try { await action(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or CryptographicException or ArgumentException) { return; } throw new Exception("Expected rejection"); }
 
+await RealmTests.Run(Test);
 await IndexTests.Run(Test);
 await PreparationTests.Run(Test);
 await Test("完整签名清单：只下载变化文件，保留个人配置并同步PVF身份", async () => {

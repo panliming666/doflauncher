@@ -10,7 +10,10 @@ namespace DOFLauncher;
 public partial class MainWindow : Window
 {
     readonly string settingsPath = Path.Combine(AppContext.BaseDirectory, "launcher.settings.json");
-    readonly string preferences = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DOFLauncher", "preferences.json");
+    string PreferencesPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DOFLauncher",
+        growth ? "preferences-growth.json" : "preferences.json");
+    RealmStore realms = null!;
+    bool growth;
     readonly HttpClient http = UpdateEngine.CreateHttpClient();
     LauncherSettings settings = new(); UpdateEngine engine = null!; GameAdapter game = null!; string root = "";
     readonly CancellationTokenSource lifetime = new();
@@ -33,19 +36,19 @@ public partial class MainWindow : Window
                 UpdateDetail.Text = "独立依赖 · 登录器直接使用自己的运行组件";
                 StatusText.Text = "组件已就绪，登录后将显示资源加载和频道连接进度。";
             }
-            if (!this.preview && File.Exists(preferences)) { var p = JsonFiles.Read<Preferences>(preferences); AccountBox.Text = p.Account; RememberAccount.IsChecked = p.Account.Length > 0; }
         }
         catch (Exception e) { StatusText.Text = e.Message; StartButton.IsEnabled = false; }
-        Loaded += async (_, _) => { if (!this.preview && engine != null) await Run(async ct => { engine.Recover(); if (settings.ManifestUrl.Length > 0) await Check(ct); else LocalOnly(); }); };
+        Loaded += async (_, _) => { if (!this.preview && engine != null) await Run(ct => Reload(ct, restoreAccount:true)); };
         Closed += (_, _) => { lifetime.Cancel(); operation?.Cancel(); http.Dispose(); };
         Closing += (_, e) => { if (busy) { e.Cancel = true; StatusText.Text = launching ? "正在启动游戏，请等待本次启动完成。" : "请先暂停当前操作，再关闭登录器。"; } };
     }
     void Configure()
     {
-        root = PortableAccess.ResolveInstallDirectory(settings.InstallDirectory, AppContext.BaseDirectory); engine = new(http, settings, root, () => GameAdapter.IsGameRunning(root)); game = new(settings, root);
+        root = PortableAccess.ResolveInstallDirectory(settings.InstallDirectory, AppContext.BaseDirectory); engine = new(http, settings, root, () => GameAdapter.IsGameRunning(root)); realms = new(root, settings, () => GameAdapter.IsGameRunning(root));
+
         CommunityButton.Visibility = string.IsNullOrEmpty(settings.CommunityUrl) ? Visibility.Collapsed : Visibility.Visible;
         CheckButton.Content = settings.ManifestUrl.Length == 0 ? "重新检查" : "检查更新";
-        VersionText.Text = settings.ManifestUrl.Length == 0 ? "100CN" : "客户端 · " + engine.State.Version; ready = false; plan = null;
+        ShowRealm(realms.IsGrowth); ready = false; plan = null;
     }
     void LocalOnly()
     {
@@ -68,8 +71,8 @@ public partial class MainWindow : Window
         ready = filesFound && ConnectionReady();
         if (ready)
         {
-            ServiceStatus.Text = "100CN · 本机检查通过";
-            StatusText.Text = "组件已就绪，登录后将显示资源加载和频道连接进度。";
+            ServiceStatus.Text = growth ? "86 成长服 · 本机检查通过" : "100 正式服 · 本机检查通过";
+            StatusText.Text = growth ? "独立账号 · 使用旧登录器前请先切回正式服。" : "客户端已就绪，请登录正式服。";
             StatusDot.Fill = new SolidColorBrush(Color.FromRgb(184,213,124));
         }
         UpdateTitle.Text = ready ? "本地客户端已找到" : filesFound ? "请设置服务器" : "请选择游戏目录";
@@ -108,8 +111,10 @@ public partial class MainWindow : Window
     }
     void RefreshButtons()
     {
+        OfficialButton.IsEnabled = GrowthButton.IsEnabled = !busy;
+        ImportRealmButton.IsEnabled = !busy && !growth;
         CheckButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible; CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-        StartButton.IsEnabled = !busy && (ready || plan?.HasChanges == true); RegisterButton.IsEnabled = !busy; RepairButton.IsEnabled = !busy;
+        StartButton.IsEnabled = !busy && (ready || plan?.HasChanges == true); RegisterButton.IsEnabled = !busy && ready; RepairButton.IsEnabled = !busy;
         StartLabel.Text = plan?.HasChanges == true && !ready ? "更新客户端" : "开始游戏";
         StartHint.Text = plan?.HasChanges == true && !ready ? "UPDATE & GET READY" : "START YOUR ADVENTURE";
     }
@@ -120,7 +125,7 @@ public partial class MainWindow : Window
         }
         if (!ready) throw new InvalidOperationException("请先完成客户端校验。");
         string account = AccountBox.Text.Trim(), password = PasswordBox.Password; GameAdapter.ValidateCredentials(account, password);
-        JsonFiles.Write(preferences, new Preferences(RememberAccount.IsChecked == true ? account : ""));
+        JsonFiles.Write(PreferencesPath, new Preferences(RememberAccount.IsChecked == true ? account : ""));
         launching = true;
         var timer = Stopwatch.StartNew();
         var start = DateTime.UtcNow;
@@ -194,19 +199,20 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is OperationCanceledException or ArgumentException or InvalidOperationException
             or System.ComponentModel.Win32Exception || StartupTrace.Missing(ex)) { }
     }
-    async void Check_Click(object sender, RoutedEventArgs e) => await Run(async ct => { if (settings.ManifestUrl.Length == 0) LocalOnly(); else await Check(ct); });
-    async void Repair_Click(object sender, RoutedEventArgs e) => await Run(async ct => { engine.Recover(); if (settings.ManifestUrl.Length > 0) await Check(ct, true); else LocalOnly(); });
+    async void Check_Click(object sender, RoutedEventArgs e) => await Run(ct => Reload(ct));
+    async void Repair_Click(object sender, RoutedEventArgs e) => await Run(ct => Reload(ct, force:true));
     async void Register_Click(object sender, RoutedEventArgs e) => await Run(async ct => {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct); timeout.CancelAfter(TimeSpan.FromSeconds(25));
         StatusText.Text = await game.RegisterAsync(AccountBox.Text.Trim(), PasswordBox.Password, timeout.Token); PasswordBox.Clear();
     });
     async void Settings_Click(object sender, RoutedEventArgs e)
     {
-        if (busy) return;
+        if (busy || realms == null) return;
+        if (growth) { StatusText.Text = "请先切回 100 正式服，再修改基础设置。"; return; }
         var dialog = new SettingsWindow(settings, root, settingsPath) { Owner = this };
         if (dialog.ShowDialog() != true || dialog.Result == null) return;
         traceVersion++;
-        try { settings = dialog.Result; Configure(); await Run(async ct => { engine.Recover(); if (settings.ManifestUrl.Length > 0) await Check(ct); else LocalOnly(); }); }
+        try { settings = dialog.Result; Configure(); await Run(ct => Reload(ct, restoreAccount:true)); }
         catch (Exception ex) { StatusText.Text = ex.Message; }
     }
     void Community_Click(object sender, RoutedEventArgs e)
@@ -218,7 +224,6 @@ public partial class MainWindow : Window
     void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     void Close_Click(object sender, RoutedEventArgs e) { if (busy) StatusText.Text = launching ? "正在启动游戏，请等待本次启动完成。" : "请先暂停当前操作，再关闭登录器。"; else Close(); }
     void Window_KeyDown(object sender, KeyEventArgs e) { if (e.Key == Key.Escape && busy && !handedOff) operation?.Cancel(); }
-    void AccountPanel_SizeChanged(object sender, SizeChangedEventArgs e) { if (AccountLogo != null) AccountLogo.Visibility = e.NewSize.Height < 480 ? Visibility.Collapsed : Visibility.Visible; }
     static string FormatBytes(long b) => b >= 1024L * 1024 * 1024 ? $"{b / (1024.0 * 1024 * 1024):F2} GB" : $"{b / (1024.0 * 1024):F1} MB";
     sealed record Preferences(string Account);
 }

@@ -119,6 +119,9 @@ public static class ConnectionSettingsStore
         string internalDirectory = PathPolicy.Resolve(root, ".doflauncher", true); Directory.CreateDirectory(internalDirectory);
         using var lease = new FileStream(PathPolicy.Resolve(root, ".doflauncher/update.lock", true), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         if (File.Exists(PathPolicy.Resolve(root, ".doflauncher/transaction.json", true))) throw new InvalidOperationException("请先修复上次未完成的更新，再更改设置。");
+        var realms = new RealmStore(root, settings, gameRunning);
+        if (realms.Pending || realms.IsGrowth)
+            throw new InvalidOperationException("请先恢复 100 服再保存基础设置。");
         PortableAccess.ValidateBundle(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!, root);
         string path = PathPolicy.Resolve(root, settings.EndpointPath, true);
         byte[]? before = File.Exists(path) ? File.ReadAllBytes(path) : null;

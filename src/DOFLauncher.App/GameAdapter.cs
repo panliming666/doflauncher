@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 
 namespace DOFLauncher;
-public sealed class GameAdapter(LauncherSettings settings, string root, string? testHostExecutable = null)
+public sealed class GameAdapter(LauncherSettings settings, string root, string? testHostExecutable = null, RemoteEndpoint? growth = null)
 {
     public static bool HasBridge(string root) => File.Exists(PathPolicy.Resolve(PortableAccess.ComponentRoot(AppContext.BaseDirectory, root), "单机通信/DnfBridge.exe", true));
     public static bool IsGameRunning(string? installRoot = null)
@@ -22,11 +22,17 @@ public sealed class GameAdapter(LauncherSettings settings, string root, string? 
             } }
         return false;
     }
+    RealmStore Realms => new(root, settings, () => IsGameRunning(root));
     public RemoteEndpoint Endpoint()
     {
+        var selected = Realms.Selected();
+        if ((growth == null) != (selected == null) ||
+            (growth != null && !RealmStore.Matches(growth, selected!)))
+            throw new InvalidOperationException("区服已在其他窗口切换，请重新检查后再登录。");
+        if (selected != null) return selected;
         return ConnectionSettingsStore.ResolveEndpoint(settings, root) ?? throw new InvalidOperationException("此发行包尚未预置服务器资料。维护者部署后预置一次即可，玩家不需要导入文件。");
     }
-    // The server, not this player-side launcher, decides whether the current PVF is compatible.
+    // A paired install also verifies the selected realm before sending credentials.
     // Report the actual file identity required by the existing host/remote protocol; never substitute
     // the preset hash to make an incompatible file appear valid.
     async Task<RemoteEndpoint> CurrentClientEndpointAsync(CancellationToken ct)
@@ -34,12 +40,19 @@ public sealed class GameAdapter(LauncherSettings settings, string root, string? 
         var endpoint = Endpoint();
         string pvf = PathPolicy.Resolve(root, settings.PvfPath);
         if (!File.Exists(pvf)) throw new FileNotFoundException("未找到客户端 Script.pvf，请检查客户端是否完整。");
-        endpoint.PvfSha256 = await Signatures.HashFileAsync(pvf, ct);
+        string actual = await Signatures.HashFileAsync(pvf, ct);
+        if ((growth != null || Realms.Configured) && !actual.Equals(endpoint.PvfSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("客户端 PVF 与所选区服不匹配，请检查后再登录。");
+        endpoint.PvfSha256 = actual;
         return endpoint;
     }
     public async Task<string> RegisterAsync(string account, string password, CancellationToken ct)
     {
-        ValidateCredentials(account, password); var endpoint = await CurrentClientEndpointAsync(ct);
+        ValidateCredentials(account, password);
+        using var lease = ConnectionSettingsStore.AcquireConnectionLock(root);
+        if (File.Exists(PathPolicy.Resolve(root, ".doflauncher/transaction.json", true)))
+            throw new InvalidOperationException("请先修复上次未完成的更新。");
+        var endpoint = await CurrentClientEndpointAsync(ct);
         using var connection = await RemoteTlsConnection.ConnectAsync(endpoint, ct);
         await RemoteProtocol.WriteAsync(connection.Stream, new RemoteRequest { Action = "register", Account = account, Password = password, PvfSha256 = endpoint.PvfSha256 }, ct);
         var reply = await RemoteProtocol.ReadAsync<RemoteReply>(connection.Stream, ct);
@@ -64,7 +77,7 @@ public sealed class GameAdapter(LauncherSettings settings, string root, string? 
         progress?.Invoke("校验当前客户端资源");
         var endpoint = await CurrentClientEndpointAsync(ct);
         if (IsGameRunning(root)) throw new InvalidOperationException("游戏或启动组件已在运行，请返回游戏窗口。");
-        ConnectionSettingsStore.WriteEndpoint(root, settings, endpoint);
+        if (growth == null) ConnectionSettingsStore.WriteEndpoint(root, settings, endpoint);
         var start = new ProcessStartInfo(host) { WorkingDirectory = Path.GetDirectoryName(host)!, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8 };
         start.ArgumentList.Add("--pure-remote-stdio"); start.ArgumentList.Add("--root"); start.ArgumentList.Add(Path.GetFullPath(root)); start.Environment.Remove("CN100_MYSQL_CONNECTION");
         ct.ThrowIfCancellationRequested();

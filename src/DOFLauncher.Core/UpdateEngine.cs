@@ -14,7 +14,14 @@ public sealed class UpdateEngine(HttpClient http, LauncherSettings settings, str
     public IDisposable AcquireInstallLock()
     {
         Directory.CreateDirectory(Internal("cache"));
-        return new FileStream(Internal("update.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var lease = new FileStream(Internal("update.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            if (File.Exists(Internal("realms/active.json")) || File.Exists(Internal("realms/pending.json")))
+                throw new InvalidOperationException("请先恢复 100 服再更新客户端。");
+            return lease;
+        }
+        catch { lease.Dispose(); throw; }
     }
     public static HttpClient CreateHttpClient() => new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
     static async Task<byte[]> ReadLimited(HttpResponseMessage response, int max, CancellationToken ct)
